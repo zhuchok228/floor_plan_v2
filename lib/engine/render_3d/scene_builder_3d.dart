@@ -15,6 +15,7 @@ import '../../domain/models/project_document.dart';
 import '../../domain/models/tile_layout_config.dart';
 import '../../domain/models/wall.dart';
 import '../../domain/models/wall_opening.dart';
+import '../../features/electrical_pro/electrical_pro_calculator.dart';
 import '../../features/tile_studio/tile_calculator.dart';
 import '../../features/tile_studio/tile_models.dart';
 import '../cad_2d/cad_2d_painter.dart' show CadTextPainterCache;
@@ -193,6 +194,9 @@ abstract final class Scene3DBuilder {
     WallViewMode3D mode,
     double docWallHeightM,
   ) {
+    if (camera.mode == CameraMode3D.walkthrough) {
+      return docWallHeightM;
+    }
     if (mode == WallViewMode3D.lowWalls) {
       return math.min(docWallHeightM, 0.28);
     }
@@ -406,10 +410,52 @@ abstract final class Scene3DBuilder {
     required ui.Image? Function(String?) resolveImage,
     required Parsed3DMesh? Function(String?) resolveMesh,
     RenovationPhaseFilter? phaseFilter,
+    double? northAngleDeg,
+    double? sunTimeHours,
+    Set<String>? activeLightGroupIds,
+    bool? lightGroupFilterActive,
   }) {
     final faces = <Face3D>[];
     final meshes = <MeshDrawItem3D>[];
     final renderItems = <RenderItem3D>[];
+
+    final double effNorthDeg = northAngleDeg ?? doc.northAngleDeg;
+    final double effSunHour = (sunTimeHours ?? doc.sunTimeHours).clamp(7.0, 22.0);
+    final bool isEvening = effSunHour >= 18.5 || effSunHour <= 7.5;
+    final bool effLightFilter =
+        lightGroupFilterActive ?? doc.lightGroupFilterActive;
+    final Set<String> effActiveLights =
+        activeLightGroupIds ?? doc.activeLightGroupIds;
+
+    // Sun direction vector in world space (Z-up)
+    final double dayNorm = ((effSunHour - 6.0) / 14.0).clamp(0.0, 1.0);
+    final double sunElevRad =
+        (math.sin(dayNorm * math.pi) * 62.0).clamp(6.0, 70.0) * math.pi / 180.0;
+    final double sunAzimRad =
+        ((dayNorm - 0.5) * math.pi + effNorthDeg * math.pi / 180.0);
+    final Vec3 sunDir = Vec3(
+      math.cos(sunElevRad) * math.sin(sunAzimRad),
+      -math.cos(sunElevRad) * math.cos(sunAzimRad),
+      math.sin(sunElevRad),
+    ).normalized;
+
+    Color shadeFaceColor(Color c, Vec3 normal) {
+      final dot = normal.normalized.dot(sunDir).clamp(-1.0, 1.0);
+      if (isEvening) {
+        final factor = 0.65 + 0.15 * dot;
+        return Color.lerp(
+              c,
+              const Color(0xFF0F172A),
+              (1.0 - factor).clamp(0.15, 0.55),
+            ) ??
+            c;
+      }
+      final hsl = HSLColor.fromColor(c);
+      final deltaL = dot * 0.08;
+      return hsl
+          .withLightness((hsl.lightness + deltaL).clamp(0.08, 0.96))
+          .toColor();
+    }
 
     final activePhase = phaseFilter ?? doc.renovationPhaseFilter;
     final walls = doc.walls
@@ -418,11 +464,9 @@ abstract final class Scene3DBuilder {
     final zones = doc.zones;
     final openings = doc.openings.where((o) {
       if (!isStatusVisibleInPhase(o.status, activePhase)) return false;
-      if (o.hostWallId != null) {
-        final hw = doc.wallById(o.hostWallId!);
-        if (hw != null && !isStatusVisibleInPhase(hw.status, activePhase)) {
-          return false;
-        }
+      final hw = doc.resolveOpeningHostWall(o);
+      if (hw != null && !isStatusVisibleInPhase(hw.status, activePhase)) {
+        return false;
       }
       return true;
     }).toList();
@@ -501,19 +545,23 @@ abstract final class Scene3DBuilder {
         String? lbl,
         ui.Shader? shader,
       }) {
-        if (cullBackFaces && !camera.isOutwardNormalFrontFacing(outwardNormal)) {
+        final center = (v1 + v2 + v3 + v4) * 0.25;
+        if (cullBackFaces &&
+            !camera.isOutwardNormalFrontFacing(
+              outwardNormal,
+              faceCenter: center,
+            )) {
           return;
         }
-        final pr1 = camera.project(v1);
-        final pr2 = camera.project(v2);
-        final pr3 = camera.project(v3);
-        final pr4 = camera.project(v4);
-        final avgDepth = (pr1.$2 + pr2.$2 + pr3.$2 + pr4.$2) / 4.0;
+        final pts = camera.projectClippedPolygon([v1, v2, v3, v4]);
+        if (pts == null || pts.length < 3) return;
+        final avgDepth =
+            pts.fold<double>(0.0, (s, p) => s + p.$2) / pts.length;
         pushFace(
           Face3D(
-            screenPoints: [pr1.$1, pr2.$1, pr3.$1, pr4.$1],
+            screenPoints: [for (final p in pts) p.$1],
             depth: avgDepth,
-            color: col,
+            color: shadeFaceColor(col, outwardNormal),
             borderColor: border,
             textureShader: shader,
             label: lbl,
@@ -776,94 +824,110 @@ abstract final class Scene3DBuilder {
         final bool hasClearHighlight = eHigh > sHigh + 0.5;
 
         // Side A (always keeps sourceWall: wall so re-tapping works!)
-        if (camera.isOutwardNormalFrontFacing(nSideA)) {
-          final prB1 = camera.project(b1);
-          final prB2 = camera.project(b2);
-          final prT2 = camera.project(t2);
-          final prT1 = camera.project(t1);
-          final avgDepth = (prB1.$2 + prB2.$2 + prT2.$2 + prT1.$2) / 4.0;
+        final wallFaceCenterA = (b1 + b2 + t2 + t1) * 0.25;
+        if (camera.isOutwardNormalFrontFacing(
+          nSideA,
+          faceCenter: wallFaceCenterA,
+        )) {
+          final ptsA = camera.projectClippedPolygon([b1, b2, t2, t1]);
+          if (ptsA != null && ptsA.length >= 3) {
+            final avgDepth =
+                ptsA.fold<double>(0.0, (s, p) => s + p.$2) / ptsA.length;
 
-          pushFace(
-            Face3D(
-              screenPoints: [prB1.$1, prB2.$1, prT2.$1, prT1.$1],
-              depth: avgDepth,
-              color: baseFillA,
-              borderColor: Colors.black26,
-              textureShader: fullShaderA,
-              sourceWall: wall,
-              wallSideSign: 1,
-              wallTileConfig: wallTileCfg,
-              wallClearLengthM: wallClearM,
-            ),
-          );
-
-          if (isSelA && hasClearHighlight) {
-            final pA = wStart + dir * sHigh;
-            final pB = wStart + dir * eHigh;
-            final cA1 = pA + unitNorm * halfA;
-            final cA2 = pB + unitNorm * halfA;
-            final p1H = camera.project(Vec3(cA1.dx, cA1.dy, seg.zBottom));
-            final p2H = camera.project(Vec3(cA2.dx, cA2.dy, seg.zBottom));
-            final p3H = camera.project(Vec3(cA2.dx, cA2.dy, seg.zTop));
-            final p4H = camera.project(Vec3(cA1.dx, cA1.dy, seg.zTop));
-            final highDepth = avgDepth + 0.05;
             pushFace(
               Face3D(
-                screenPoints: [p1H.$1, p2H.$1, p3H.$1, p4H.$1],
-                depth: highDepth,
-                color: const Color(0xFFFDE047).withValues(alpha: 0.72),
-                borderColor: const Color(0xFFD97706),
+                screenPoints: [for (final p in ptsA) p.$1],
+                depth: avgDepth,
+                color: shadeFaceColor(baseFillA, nSideA),
+                borderColor: Colors.black26,
+                textureShader: fullShaderA,
                 sourceWall: wall,
                 wallSideSign: 1,
-                isSelectionHighlight: true,
+                wallTileConfig: wallTileCfg,
+                wallClearLengthM: wallClearM,
               ),
             );
+
+            if (isSelA && hasClearHighlight) {
+              final pA = wStart + dir * sHigh;
+              final pB = wStart + dir * eHigh;
+              final cA1 = pA + unitNorm * halfA;
+              final cA2 = pB + unitNorm * halfA;
+              final hPts = camera.projectClippedPolygon([
+                Vec3(cA1.dx, cA1.dy, seg.zBottom),
+                Vec3(cA2.dx, cA2.dy, seg.zBottom),
+                Vec3(cA2.dx, cA2.dy, seg.zTop),
+                Vec3(cA1.dx, cA1.dy, seg.zTop),
+              ]);
+              if (hPts != null && hPts.length >= 3) {
+                final highDepth = avgDepth + 0.05;
+                pushFace(
+                  Face3D(
+                    screenPoints: [for (final p in hPts) p.$1],
+                    depth: highDepth,
+                    color: const Color(0xFFFDE047).withValues(alpha: 0.72),
+                    borderColor: const Color(0xFFD97706),
+                    sourceWall: wall,
+                    wallSideSign: 1,
+                    isSelectionHighlight: true,
+                  ),
+                );
+              }
+            }
           }
         }
 
         // Side B
-        if (camera.isOutwardNormalFrontFacing(nSideB)) {
-          final prB3 = camera.project(b3);
-          final prB4 = camera.project(b4);
-          final prT4 = camera.project(t4);
-          final prT3 = camera.project(t3);
-          final avgDepth = (prB3.$2 + prB4.$2 + prT4.$2 + prT3.$2) / 4.0;
+        final wallFaceCenterB = (b3 + b4 + t4 + t3) * 0.25;
+        if (camera.isOutwardNormalFrontFacing(
+          nSideB,
+          faceCenter: wallFaceCenterB,
+        )) {
+          final ptsB = camera.projectClippedPolygon([b3, b4, t4, t3]);
+          if (ptsB != null && ptsB.length >= 3) {
+            final avgDepth =
+                ptsB.fold<double>(0.0, (s, p) => s + p.$2) / ptsB.length;
 
-          pushFace(
-            Face3D(
-              screenPoints: [prB3.$1, prB4.$1, prT4.$1, prT3.$1],
-              depth: avgDepth,
-              color: baseFillB,
-              borderColor: Colors.black26,
-              textureShader: fullShaderB,
-              sourceWall: wall,
-              wallSideSign: -1,
-              wallTileConfig: wallTileCfg,
-              wallClearLengthM: wallClearM,
-            ),
-          );
-
-          if (isSelB && hasClearHighlight) {
-            final pA = wStart + dir * sHigh;
-            final pB = wStart + dir * eHigh;
-            final cB1 = pB - unitNorm * halfB;
-            final cB2 = pA - unitNorm * halfB;
-            final p1H = camera.project(Vec3(cB1.dx, cB1.dy, seg.zBottom));
-            final p2H = camera.project(Vec3(cB2.dx, cB2.dy, seg.zBottom));
-            final p3H = camera.project(Vec3(cB2.dx, cB2.dy, seg.zTop));
-            final p4H = camera.project(Vec3(cB1.dx, cB1.dy, seg.zTop));
-            final highDepth = avgDepth + 0.05;
             pushFace(
               Face3D(
-                screenPoints: [p1H.$1, p2H.$1, p3H.$1, p4H.$1],
-                depth: highDepth,
-                color: const Color(0xFFFDE047).withValues(alpha: 0.72),
-                borderColor: const Color(0xFFD97706),
+                screenPoints: [for (final p in ptsB) p.$1],
+                depth: avgDepth,
+                color: shadeFaceColor(baseFillB, nSideB),
+                borderColor: Colors.black26,
+                textureShader: fullShaderB,
                 sourceWall: wall,
                 wallSideSign: -1,
-                isSelectionHighlight: true,
+                wallTileConfig: wallTileCfg,
+                wallClearLengthM: wallClearM,
               ),
             );
+
+            if (isSelB && hasClearHighlight) {
+              final pA = wStart + dir * sHigh;
+              final pB = wStart + dir * eHigh;
+              final cB1 = pB - unitNorm * halfB;
+              final cB2 = pA - unitNorm * halfB;
+              final hPts = camera.projectClippedPolygon([
+                Vec3(cB1.dx, cB1.dy, seg.zBottom),
+                Vec3(cB2.dx, cB2.dy, seg.zBottom),
+                Vec3(cB2.dx, cB2.dy, seg.zTop),
+                Vec3(cB1.dx, cB1.dy, seg.zTop),
+              ]);
+              if (hPts != null && hPts.length >= 3) {
+                final highDepth = avgDepth + 0.05;
+                pushFace(
+                  Face3D(
+                    screenPoints: [for (final p in hPts) p.$1],
+                    depth: highDepth,
+                    color: const Color(0xFFFDE047).withValues(alpha: 0.72),
+                    borderColor: const Color(0xFFD97706),
+                    sourceWall: wall,
+                    wallSideSign: -1,
+                    isSelectionHighlight: true,
+                  ),
+                );
+              }
+            }
           }
         }
 
@@ -1378,27 +1442,60 @@ abstract final class Scene3DBuilder {
       }
     }
 
-    // 4. 3D Electrical Items (sockets, switches, lights at heightFromFloorMm)
+    // 4. 3D Electrical Items (sockets, switches, lights + evening illumination)
     if (doc.layerSettings.showElectricalLayer) {
       final docWallHPx = math.max(25.0, effectiveDocWallHeightM * 100.0);
       for (final item in doc.electricalItems) {
         final isSelEl = item.id == selectedElectricalId;
         final zBottom = (item.heightFromFloorMm / 10.0).clamp(4.0, docWallHPx - 6.0);
+        final grpKey = ElectricalProCalculator.inferCircuitGroupCode(item);
+        final bool isLit = !effLightFilter ||
+            effActiveLights.contains(grpKey) ||
+            effActiveLights.contains(item.id);
         if (item.type == ElectricalType.light) {
           final pos = Offset(item.position.x, item.position.y);
           final zLight = math.max(
             20.0,
             (item.heightFromFloorMm / 10.0).clamp(15.0, docWallHPx - 2.0),
           );
+          final lightCol = isSelEl
+              ? const Color(0xFFFDE047)
+              : (isLit
+                  ? (isEvening
+                      ? const Color(0xFFFEF08A)
+                      : const Color(0xFFFEF08A))
+                  : const Color(0xFF64748B));
           addPrismBox(
             pos - const Offset(10, 0),
             pos + const Offset(10, 0),
             20.0,
             zLight - 4.0,
             zLight,
-            isSelEl ? const Color(0xFFFDE047) : const Color(0xFFFEF08A),
-            stroke: const Color(0xFFD97706),
+            lightCol,
+            stroke: isLit ? const Color(0xFFD97706) : const Color(0xFF334155),
           );
+          if (isEvening && isLit) {
+            // Warm glowing floor pool under active light
+            const double haloR = 75.0;
+            final haloPts = <Vec3>[
+              for (int k = 0; k < 8; k++)
+                Vec3(
+                  pos.dx + haloR * math.cos(k * math.pi / 4.0),
+                  pos.dy + haloR * math.sin(k * math.pi / 4.0),
+                  0.6,
+                ),
+            ];
+            final projHalo = camera.projectClippedPolygon(haloPts);
+            if (projHalo != null && projHalo.length >= 3) {
+              pushFace(
+                Face3D(
+                  screenPoints: [for (final p in projHalo) p.$1],
+                  depth: -9000.0,
+                  color: const Color(0xFFFEF08A).withValues(alpha: 0.28),
+                ),
+              );
+            }
+          }
         } else {
           final binding = cache.electricalBindings[item.id];
           final pos = Offset(item.position.x, item.position.y);
@@ -1425,7 +1522,7 @@ abstract final class Scene3DBuilder {
               ? const Color(0xFFFDE047)
               : (item.type == ElectricalType.socket
                   ? const Color(0xFF38BDF8)
-                  : const Color(0xFF34D399));
+                  : (isLit ? const Color(0xFF34D399) : const Color(0xFF64748B)));
           addPrismBox(
             mountPos - dirVec * 4.5,
             mountPos + dirVec * 4.5,
@@ -1436,6 +1533,139 @@ abstract final class Scene3DBuilder {
             stroke: const Color(0xFF0F172A),
           );
         }
+      }
+    }
+
+    // 4b. Sunlight Floor Shadows & Window Light Shafts (when daytime)
+    if (!isEvening && sunDir.z > 0.08) {
+      final double shadowLenFactor = (1.0 / math.max(0.25, sunDir.z)).clamp(0.4, 2.2);
+      final Offset sunDrop = Offset(-sunDir.x, -sunDir.y) * shadowLenFactor;
+      for (final wall in walls) {
+        if (wall.status == RenovationStatus.demolish) continue;
+        final effH = wallHeightsM[wall.id] ?? effectiveDocWallHeightM;
+        final hPx = effH * 100.0;
+        if (hPx < 10.0) continue;
+        final sA = Offset(wall.start.x, wall.start.y);
+        final sB = Offset(wall.end.x, wall.end.y);
+        final castA = sA + sunDrop * (hPx * 0.45);
+        final castB = sB + sunDrop * (hPx * 0.45);
+        final shadowPts = camera.projectClippedPolygon([
+          Vec3(sA.dx, sA.dy, 0.2),
+          Vec3(sB.dx, sB.dy, 0.2),
+          Vec3(castB.dx, castB.dy, 0.2),
+          Vec3(castA.dx, castA.dy, 0.2),
+        ]);
+        if (shadowPts != null && shadowPts.length >= 3) {
+          pushFace(
+            Face3D(
+              screenPoints: [for (final p in shadowPts) p.$1],
+              depth: -10000.0,
+              color: const Color(0xFF0F172A).withValues(alpha: 0.14),
+            ),
+          );
+        }
+      }
+      for (final op in openings) {
+        if (op.type != OpeningType.window ||
+            op.status == RenovationStatus.demolish) {
+          continue;
+        }
+        final hw = doc.resolveOpeningHostWall(op);
+        if (hw != null && !isStatusVisibleInPhase(hw.status, activePhase)) {
+          continue;
+        }
+        final halfW = op.widthMeters * 50.0;
+        final cosR = math.cos(op.rotation);
+        final sinR = math.sin(op.rotation);
+        final p1 = Offset(op.position.x - halfW * cosR, op.position.y - halfW * sinR);
+        final p2 = Offset(op.position.x + halfW * cosR, op.position.y + halfW * sinR);
+        final shaft = sunDrop * (op.heightMeters * 95.0);
+        final shaftPts = camera.projectClippedPolygon([
+          Vec3(p1.dx, p1.dy, 0.4),
+          Vec3(p2.dx, p2.dy, 0.4),
+          Vec3(p2.dx + shaft.dx, p2.dy + shaft.dy, 0.4),
+          Vec3(p1.dx + shaft.dx, p1.dy + shaft.dy, 0.4),
+        ]);
+        if (shaftPts != null && shaftPts.length >= 3) {
+          pushFace(
+            Face3D(
+              screenPoints: [for (final p in shaftPts) p.$1],
+              depth: -9500.0,
+              color: const Color(0xFFFEF08A).withValues(alpha: 0.20),
+            ),
+          );
+        }
+      }
+    }
+
+    // 4c. 3D Engineering Items (Radiators, Split Units, Heated Floor, Plumbing)
+    for (final hf in doc.heatedFloorZones) {
+      if (!doc.layerSettings.showHeatedFloorLayer || hf.polygon.length < 3) {
+        continue;
+      }
+      final pts = camera.projectClippedPolygon([
+        for (final p in hf.polygon) Vec3(p.x, p.y, 0.8),
+      ]);
+      if (pts != null && pts.length >= 3) {
+        pushFace(
+          Face3D(
+            screenPoints: [for (final p in pts) p.$1],
+            depth: -8500.0,
+            color: const Color(0xFFF97316).withValues(alpha: 0.18),
+            borderColor: const Color(0xFFEA580C),
+          ),
+        );
+      }
+    }
+    for (final eng in doc.engineeringItems) {
+      if (!isStatusVisibleInPhase(eng.status, activePhase)) continue;
+      if (eng.system == EngineeringSystem.plumbing &&
+          !doc.layerSettings.showPlumbingLayer) {
+        continue;
+      }
+      if (eng.system == EngineeringSystem.hvac &&
+          !doc.layerSettings.showHvacLayer) {
+        continue;
+      }
+      if (eng.kind == EngineeringKind.radiator) {
+        final rad = eng.rotationDeg * math.pi / 180.0;
+        final d = Offset(math.cos(rad), math.sin(rad));
+        final p = Offset(eng.position.x, eng.position.y);
+        addPrismBox(
+          p - d * 35.0,
+          p + d * 35.0,
+          10.0,
+          12.0,
+          62.0,
+          const Color(0xFFF97316),
+          stroke: const Color(0xFF9A3412),
+        );
+      } else if (eng.kind == EngineeringKind.splitIndoor) {
+        final rad = eng.rotationDeg * math.pi / 180.0;
+        final d = Offset(math.cos(rad), math.sin(rad));
+        final p = Offset(eng.position.x, eng.position.y);
+        addPrismBox(
+          p - d * 42.0,
+          p + d * 42.0,
+          20.0,
+          210.0,
+          238.0,
+          const Color(0xFFF8FAFC),
+          stroke: const Color(0xFF7C3AED),
+        );
+      } else if (eng.endPosition == null) {
+        final p = Offset(eng.position.x, eng.position.y);
+        final col = eng.system == EngineeringSystem.plumbing
+            ? const Color(0xFF0EA5E9)
+            : const Color(0xFF8B5CF6);
+        addPrismBox(
+          p - const Offset(7, 0),
+          p + const Offset(7, 0),
+          14.0,
+          0.0,
+          120.0,
+          col,
+        );
       }
     }
 

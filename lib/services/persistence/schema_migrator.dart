@@ -76,6 +76,11 @@ abstract final class SchemaMigrator {
       'dimensions',
       'electrical',
       'constructives',
+      'cameraBookmarks',
+      'engineeringItems',
+      'heatedFloorZones',
+      'customBlocks',
+      'snapshots',
     ]) {
       final val = data[listKey];
       if (val != null && val is! List) {
@@ -386,6 +391,7 @@ abstract final class SchemaMigrator {
       if ((el['id'] as String?)?.trim().isEmpty ?? true) {
         el['id'] = _uuid.v4();
       }
+      el['linkedSwitchIds'] ??= <String>[];
       _validatePointFields(el, 'px', 'py', 'electrical');
     }
     if (data.containsKey('electrical')) {
@@ -492,7 +498,20 @@ abstract final class SchemaMigrator {
       'showElectricalLabels': existingLayers['showElectricalLabels'] ?? true,
       'showSocketDimensions': existingLayers['showSocketDimensions'] ?? true,
       'showLightDimensions': existingLayers['showLightDimensions'] ?? true,
+      'showCableRouting': existingLayers['showCableRouting'] ?? false,
+      'showSwitchLinks': existingLayers['showSwitchLinks'] ?? true,
+      'showPlumbing': existingLayers['showPlumbing'] ?? true,
+      'showHeatedFloor': existingLayers['showHeatedFloor'] ?? true,
+      'showHvac': existingLayers['showHvac'] ?? true,
     };
+
+    final rawNorth = existingSettings['northAngleDeg'];
+    final northAngleDeg =
+        (rawNorth is num && rawNorth.isFinite) ? rawNorth.toDouble() : 0.0;
+    final rawSun = existingSettings['sunTimeHours'];
+    final sunTimeHours = (rawSun is num && rawSun.isFinite)
+        ? rawSun.toDouble().clamp(7.0, 22.0)
+        : 14.0;
 
     data['wallHeight'] = wallHeight;
     data['unit'] = unit;
@@ -506,6 +525,14 @@ abstract final class SchemaMigrator {
       'snap': existingSettings['snap'] ?? <String, dynamic>{},
       'layers': layers,
       if (existingSettings['phase'] != null) 'phase': existingSettings['phase'],
+      'northAngleDeg': northAngleDeg,
+      'sunTimeHours': sunTimeHours,
+      if (existingSettings['lightGroupFilterActive'] == true)
+        'lightGroupFilterActive': true,
+      if (existingSettings['activeLightGroupIds'] is List)
+        'activeLightGroupIds': existingSettings['activeLightGroupIds'],
+      if (existingSettings['activeMoodboardId'] is String)
+        'activeMoodboardId': existingSettings['activeMoodboardId'],
     };
   }
 

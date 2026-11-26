@@ -40,7 +40,8 @@ class ElectricalFlyout extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = controller.uiStore.isDarkTheme;
-    final unit = controller.docStore.document.unitFormat;
+    final doc = controller.docStore.document;
+    final unit = doc.unitFormat;
     String fmtMm(double mm) => UnitFormatter.formatMm(mm, unit);
 
     return DefaultTabController(
@@ -81,6 +82,33 @@ class ElectricalFlyout extends StatelessWidget {
                     .setActiveDockFlyout(ActiveDockFlyout.none),
               ),
             ],
+          ),
+          const SizedBox(height: 4),
+          ListenableBuilder(
+            listenable: controller.docStore,
+            builder: (_, _) => Row(
+              children: [
+                FilterChip(
+                  visualDensity: VisualDensity.compact,
+                  label: const Text('Штробы и кабель', style: TextStyle(fontSize: 10.5)),
+                  selected: doc.layerSettings.showCableRouting,
+                  onSelected: (v) {
+                    doc.layerSettings.showCableRouting = v;
+                    controller.docStore.mutateAndBump();
+                  },
+                ),
+                const SizedBox(width: 6),
+                FilterChip(
+                  visualDensity: VisualDensity.compact,
+                  label: const Text('Связи свет', style: TextStyle(fontSize: 10.5)),
+                  selected: doc.layerSettings.showSwitchLinks,
+                  onSelected: (v) {
+                    doc.layerSettings.showSwitchLinks = v;
+                    controller.docStore.mutateAndBump();
+                  },
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 4),
           const TabBar(
@@ -184,6 +212,20 @@ class ElectricalFlyout extends StatelessWidget {
                         'socket_power',
                         'Розетка силовая',
                         100.0,
+                      ),
+                    ),
+                    _buildTile(
+                      isDark: isDark,
+                      icon: Icons.electrical_services_rounded,
+                      color: const Color(0xFFF59E0B),
+                      title: 'Электрощиток (DIN)',
+                      subtitle: 'Точка ввода кабелей, h=${fmtMm(1500)} от пола',
+                      onTap: () => _startPlacing(
+                        context,
+                        ElectricalType.socket,
+                        'electrical_panel',
+                        'Электрощиток',
+                        1500.0,
                       ),
                     ),
                   ],

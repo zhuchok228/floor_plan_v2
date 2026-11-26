@@ -18,6 +18,7 @@ import '../../domain/commands/cad_command.dart';
 import '../../domain/commands/constructive_commands.dart';
 import '../../domain/commands/document_commands.dart';
 import '../../domain/commands/electrical_commands.dart';
+import '../../domain/commands/engineering_commands.dart';
 import '../../domain/commands/opening_commands.dart';
 import '../../domain/commands/topology_commands.dart';
 import '../../domain/commands/wall_commands.dart';
@@ -25,6 +26,7 @@ import '../../domain/models/constructive_element.dart';
 import '../../domain/models/dimension_line.dart';
 import '../../domain/models/editor_enums.dart';
 import '../../domain/models/electrical_item.dart';
+import '../../domain/models/engineering_item.dart';
 import '../../domain/models/interior_object.dart';
 import '../../domain/models/project_document.dart';
 import '../../domain/models/room_zone.dart';
@@ -167,11 +169,9 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
     final visibleOpenings = doc.openings
         .where((o) {
           if (!isStatusVisibleInPhase(o.status, phaseFilter)) return false;
-          if (o.hostWallId != null) {
-            final hw = doc.wallById(o.hostWallId!);
-            if (hw != null && !isStatusVisibleInPhase(hw.status, phaseFilter)) {
-              return false;
-            }
+          final hw = doc.resolveOpeningHostWall(o);
+          if (hw != null && !isStatusVisibleInPhase(hw.status, phaseFilter)) {
+            return false;
           }
           return true;
         })
@@ -470,6 +470,83 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
         _finishDrawingShape();
         vp.clearPreviews();
       }
+      return;
+    }
+
+    if (ui.pendingEngineeringPreset != null) {
+      final p = ui.pendingEngineeringPreset!;
+      final isPipe = p.kind == EngineeringKind.pipeCold ||
+          p.kind == EngineeringKind.pipeHot ||
+          p.kind == EngineeringKind.pipeDrain50 ||
+          p.kind == EngineeringKind.acDrainLine;
+      if (isPipe) {
+        if (vp.previewStart == null) {
+          vp.setPreviewSegment(start: worldPos, end: worldPos);
+          widget.onShowMessage?.call('Укажите конечную точку трассы «${p.name}»');
+          return;
+        }
+        final start = vp.previewStart!;
+        final end = worldPos;
+        if ((end - start).distance >= 5.0) {
+          docStore.execute(
+            AddEngineeringItemCommand(
+              EngineeringItem(
+                system: p.system,
+                kind: p.kind,
+                name: p.name,
+                position: Vec2(start.dx, start.dy),
+                endPosition: Vec2(end.dx, end.dy),
+                diameterMm: p.diameterMm,
+                slopeCmPerM: p.kind == EngineeringKind.pipeDrain50 ? 2.5 : 0.0,
+                powerWatts: p.powerWatts,
+              ),
+            ),
+          );
+        }
+        vp.clearPreviews();
+        ui.setPendingEngineeringPreset(null);
+        return;
+      }
+
+      var pos = Vec2(worldPos.dx, worldPos.dy);
+      double rotDeg = 0.0;
+      double watts = p.powerWatts;
+      String? zoneId;
+      for (final z in doc.zones) {
+        if (z.containsPoint(pos)) {
+          zoneId = z.id;
+          if (p.kind == EngineeringKind.radiator) {
+            watts = (z.areaSqM * 100.0).roundToDouble();
+          }
+          break;
+        }
+      }
+      if (p.kind == EngineeringKind.radiator) {
+        for (final op in doc.openings) {
+          if (op.type == OpeningType.window &&
+              (op.position - pos).length < 120.0) {
+            pos = op.position;
+            rotDeg = op.rotation * 180.0 / math.pi;
+            break;
+          }
+        }
+      }
+      docStore.execute(
+        AddEngineeringItemCommand(
+          EngineeringItem(
+            system: p.system,
+            kind: p.kind,
+            name: p.name,
+            position: pos,
+            rotationDeg: rotDeg,
+            zoneId: zoneId,
+            diameterMm: p.diameterMm,
+            powerWatts: watts,
+          ),
+        ),
+      );
+      ui.setPendingEngineeringPreset(null);
+      ui.setSelectedTool(EditorTool.overview);
       return;
     }
 

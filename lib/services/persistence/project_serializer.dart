@@ -1,11 +1,15 @@
 import 'dart:convert';
 import '../../core/errors/cad_exceptions.dart';
+import '../../domain/models/camera_bookmark.dart';
 import '../../domain/models/constructive_element.dart';
+import '../../domain/models/custom_block.dart';
 import '../../domain/models/dimension_line.dart';
 import '../../domain/models/editor_enums.dart';
 import '../../domain/models/electrical_item.dart';
+import '../../domain/models/engineering_item.dart';
 import '../../domain/models/interior_object.dart';
 import '../../domain/models/project_document.dart';
+import '../../domain/models/project_snapshot.dart';
 import '../../domain/models/room_zone.dart';
 import '../../domain/models/snap_settings.dart';
 import '../../domain/models/underlay_config.dart';
@@ -112,6 +116,43 @@ abstract final class ProjectSerializer {
           ? DateTime.tryParse(modifiedAtStr)?.toUtc()
           : null;
 
+      final cameraBookmarks = ((data['cameraBookmarks'] as List?) ?? const [])
+          .map(
+            (e) => CameraBookmark.fromJson(Map<String, dynamic>.from(e as Map)),
+          )
+          .toList();
+      final engineeringItems = ((data['engineeringItems'] as List?) ?? const [])
+          .map(
+            (e) => EngineeringItem.fromJson(Map<String, dynamic>.from(e as Map)),
+          )
+          .toList();
+      final heatedFloorZones = ((data['heatedFloorZones'] as List?) ?? const [])
+          .map(
+            (e) => HeatedFloorZone.fromJson(Map<String, dynamic>.from(e as Map)),
+          )
+          .toList();
+      final customBlocks = ((data['customBlocks'] as List?) ?? const [])
+          .map(
+            (e) => CustomBlock.fromJson(Map<String, dynamic>.from(e as Map)),
+          )
+          .toList();
+      final snapshots = ((data['snapshots'] as List?) ?? const [])
+          .map(
+            (e) => ProjectSnapshot.fromJson(Map<String, dynamic>.from(e as Map)),
+          )
+          .toList();
+      final northAngleDeg =
+          (settings['northAngleDeg'] as num?)?.toDouble() ?? 0.0;
+      final sunTimeHours =
+          (settings['sunTimeHours'] as num?)?.toDouble() ?? 14.0;
+      final lightGroupFilterActive =
+          settings['lightGroupFilterActive'] as bool? ?? false;
+      final activeLightGroupIds =
+          ((settings['activeLightGroupIds'] as List?) ?? const [])
+              .map((e) => e.toString())
+              .toSet();
+      final activeMoodboardId = settings['activeMoodboardId'] as String?;
+
       final doc = ProjectDocument(
         schemaVersion: SchemaMigrator.currentSchemaVersion,
         projectId: data['projectId'] as String?,
@@ -122,6 +163,11 @@ abstract final class ProjectSerializer {
         layerSettings: layerSettings,
         underlay: underlay,
         renovationPhaseFilter: phase,
+        northAngleDeg: northAngleDeg,
+        sunTimeHours: sunTimeHours,
+        activeLightGroupIds: activeLightGroupIds,
+        lightGroupFilterActive: lightGroupFilterActive,
+        activeMoodboardId: activeMoodboardId,
         walls: walls,
         zones: zones,
         openings: openings,
@@ -129,6 +175,11 @@ abstract final class ProjectSerializer {
         electricalItems: electrical,
         customDimensions: dimensions,
         constructiveElements: constructives,
+        cameraBookmarks: cameraBookmarks,
+        engineeringItems: engineeringItems,
+        heatedFloorZones: heatedFloorZones,
+        customBlocks: customBlocks,
+        snapshots: snapshots,
       );
 
       // Refresh netFloorPolygon & holes when loading legacy v<=5 projects

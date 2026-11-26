@@ -74,6 +74,11 @@ class LayerVisibilitySettings {
   bool showElectricalLabels;
   bool showSocketDimensions;
   bool showLightDimensions;
+  bool showCableRouting;
+  bool showSwitchLinks;
+  bool showPlumbingLayer;
+  bool showHeatedFloorLayer;
+  bool showHvacLayer;
 
   LayerVisibilitySettings({
     this.showFurnitureLayer = true,
@@ -83,6 +88,11 @@ class LayerVisibilitySettings {
     this.showElectricalLabels = true,
     this.showSocketDimensions = true,
     this.showLightDimensions = true,
+    this.showCableRouting = false,
+    this.showSwitchLinks = true,
+    this.showPlumbingLayer = true,
+    this.showHeatedFloorLayer = true,
+    this.showHvacLayer = true,
   });
 
   LayerVisibilitySettings clone() => LayerVisibilitySettings(
@@ -93,6 +103,11 @@ class LayerVisibilitySettings {
         showElectricalLabels: showElectricalLabels,
         showSocketDimensions: showSocketDimensions,
         showLightDimensions: showLightDimensions,
+        showCableRouting: showCableRouting,
+        showSwitchLinks: showSwitchLinks,
+        showPlumbingLayer: showPlumbingLayer,
+        showHeatedFloorLayer: showHeatedFloorLayer,
+        showHvacLayer: showHvacLayer,
       );
 
   Map<String, dynamic> toJson() => {
@@ -103,6 +118,11 @@ class LayerVisibilitySettings {
         'showElectricalLabels': showElectricalLabels,
         'showSocketDimensions': showSocketDimensions,
         'showLightDimensions': showLightDimensions,
+        'showCableRouting': showCableRouting,
+        'showSwitchLinks': showSwitchLinks,
+        'showPlumbing': showPlumbingLayer,
+        'showHeatedFloor': showHeatedFloorLayer,
+        'showHvac': showHvacLayer,
       };
 
   factory LayerVisibilitySettings.fromJson(Map<String, dynamic> m) =>
@@ -114,5 +134,10 @@ class LayerVisibilitySettings {
         showElectricalLabels: m['showElectricalLabels'] as bool? ?? true,
         showSocketDimensions: m['showSocketDimensions'] as bool? ?? true,
         showLightDimensions: m['showLightDimensions'] as bool? ?? true,
+        showCableRouting: m['showCableRouting'] as bool? ?? false,
+        showSwitchLinks: m['showSwitchLinks'] as bool? ?? true,
+        showPlumbingLayer: m['showPlumbing'] as bool? ?? true,
+        showHeatedFloorLayer: m['showHeatedFloor'] as bool? ?? true,
+        showHvacLayer: m['showHvac'] as bool? ?? true,
       );
 }

@@ -48,14 +48,36 @@ class Isometric3DPlanPainter extends CustomPainter {
       (bounds.minX + bounds.maxX) * 0.5,
       (bounds.minY + bounds.maxY) * 0.5,
     );
+    final isWalk = viewportStore.cameraMode3D == CameraMode3D.walkthrough;
     final camera = Camera3D.fromViewport(
       size: size,
-      yaw: viewportStore.cameraYaw,
-      pitch: viewportStore.cameraPitch,
+      yaw: isWalk ? viewportStore.walkthroughYaw : viewportStore.cameraYaw,
+      pitch:
+          isWalk ? viewportStore.walkthroughPitch : viewportStore.cameraPitch,
       zoom: viewportStore.cameraZoom3D,
       pan: viewportStore.cameraPan3D,
       pivot: pivot,
+      mode: viewportStore.cameraMode3D,
+      eyePosCm: isWalk ? viewportStore.walkthroughEyeCm : null,
+      fovDeg: 60.0,
     );
+
+    final isEvening = doc.sunTimeHours >= 18.5 || doc.sunTimeHours <= 7.5;
+    if (isEvening || isWalk) {
+      final skyColor =
+          isEvening ? const Color(0xFF090D16) : const Color(0xFF1E293B);
+      final groundColor =
+          isEvening ? const Color(0xFF0F172A) : const Color(0xFF0F172A);
+      canvas.drawRect(
+        Rect.fromLTWH(0, 0, size.width, size.height),
+        Paint()
+          ..shader = ui.Gradient.linear(
+            Offset.zero,
+            Offset(0, size.height),
+            [skyColor, groundColor],
+          ),
+      );
+    }
 
     final selectedWall = selectionStore.resolvePrimaryWall(doc);
     final selectedWallSide = selectionStore.selectedWallSide;
@@ -66,30 +88,36 @@ class Isometric3DPlanPainter extends CustomPainter {
     final effectiveWallHeightM = doc.wallHeightMeters * wallRiseAnimation.value;
     final showZonesLayer = doc.layerSettings.showZonesLayer;
 
-    // 1. Background 3D Floor Grid
-    final gridPaint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.08)
-      ..strokeWidth = 1.0;
-    final gxStart = ((bounds.minX - 300) ~/ 100) * 100.0;
-    final gyStart = ((bounds.minY - 300) ~/ 100) * 100.0;
-    for (double gx = gxStart; gx <= bounds.maxX + 300; gx += 100.0) {
-      final p1 = camera.project(Vec3(gx, bounds.minY - 300, 0)).$1;
-      final p2 = camera.project(Vec3(gx, bounds.maxY + 300, 0)).$1;
-      canvas.drawLine(p1, p2, gridPaint);
-    }
-    for (double gy = gyStart; gy <= bounds.maxY + 300; gy += 100.0) {
-      final p1 = camera.project(Vec3(bounds.minX - 300, gy, 0)).$1;
-      final p2 = camera.project(Vec3(bounds.maxX + 300, gy, 0)).$1;
-      canvas.drawLine(p1, p2, gridPaint);
+    // 1. Background 3D Floor Grid (Orbit mode only to avoid near-plane line artifacts)
+    if (!isWalk) {
+      final gridPaint = Paint()
+        ..color = Colors.white.withValues(alpha: 0.08)
+        ..strokeWidth = 1.0;
+      final gxStart = ((bounds.minX - 300) ~/ 100) * 100.0;
+      final gyStart = ((bounds.minY - 300) ~/ 100) * 100.0;
+      for (double gx = gxStart; gx <= bounds.maxX + 300; gx += 100.0) {
+        final p1 = camera.project(Vec3(gx, bounds.minY - 300, 0)).$1;
+        final p2 = camera.project(Vec3(gx, bounds.maxY + 300, 0)).$1;
+        canvas.drawLine(p1, p2, gridPaint);
+      }
+      for (double gy = gyStart; gy <= bounds.maxY + 300; gy += 100.0) {
+        final p1 = camera.project(Vec3(bounds.minX - 300, gy, 0)).$1;
+        final p2 = camera.project(Vec3(bounds.maxX + 300, gy, 0)).$1;
+        canvas.drawLine(p1, p2, gridPaint);
+      }
     }
 
     // 2. Room Zone Floors (with holes & cached tile reports — ZERO TileLayoutCalculator calls here!)
     for (final zone in doc.zones) {
       final poly = zone.effectiveFloorPolygon;
       if (poly.length < 3) continue;
+      final projPoly = camera.projectClippedPolygon([
+        for (final v in poly) Vec3(v.x, v.y, 0),
+      ]);
+      if (projPoly == null || projPoly.length < 3) continue;
       final path = Path()..fillType = PathFillType.evenOdd;
-      for (int i = 0; i < poly.length; i++) {
-        final pt = camera.project(Vec3(poly[i].x, poly[i].y, 0)).$1;
+      for (int i = 0; i < projPoly.length; i++) {
+        final pt = projPoly[i].$1;
         if (i == 0) {
           path.moveTo(pt.dx, pt.dy);
         } else {
@@ -100,8 +128,12 @@ class Isometric3DPlanPainter extends CustomPainter {
 
       for (final hole in zone.holes) {
         if (hole.length < 3) continue;
-        for (int i = 0; i < hole.length; i++) {
-          final pt = camera.project(Vec3(hole[i].x, hole[i].y, 0)).$1;
+        final projHole = camera.projectClippedPolygon([
+          for (final v in hole) Vec3(v.x, v.y, 0),
+        ]);
+        if (projHole == null || projHole.length < 3) continue;
+        for (int i = 0; i < projHole.length; i++) {
+          final pt = projHole[i].$1;
           if (i == 0) {
             path.moveTo(pt.dx, pt.dy);
           } else {
@@ -206,12 +238,13 @@ class Isometric3DPlanPainter extends CustomPainter {
         continue;
       }
       final face = (item as FaceRenderItem3D).face;
+      if (face.screenPoints.length < 3) continue;
       final path = Path()
-        ..moveTo(face.screenPoints[0].dx, face.screenPoints[0].dy)
-        ..lineTo(face.screenPoints[1].dx, face.screenPoints[1].dy)
-        ..lineTo(face.screenPoints[2].dx, face.screenPoints[2].dy)
-        ..lineTo(face.screenPoints[3].dx, face.screenPoints[3].dy)
-        ..close();
+        ..moveTo(face.screenPoints[0].dx, face.screenPoints[0].dy);
+      for (int si = 1; si < face.screenPoints.length; si++) {
+        path.lineTo(face.screenPoints[si].dx, face.screenPoints[si].dy);
+      }
+      path.close();
 
       if (face.textureShader != null && !face.isSelectionHighlight) {
         canvas.drawPath(
@@ -278,7 +311,7 @@ class Isometric3DPlanPainter extends CustomPainter {
         );
       }
 
-      if (face.label != null) {
+      if (face.label != null && face.screenPoints.length >= 3) {
         final center = Offset(
           (face.screenPoints[0].dx + face.screenPoints[2].dx) * 0.5,
           (face.screenPoints[0].dy + face.screenPoints[2].dy) * 0.5,
@@ -306,7 +339,13 @@ class Isometric3DPlanPainter extends CustomPainter {
     if (showZonesLayer) {
       for (final zone in doc.zones) {
         final c2d = zone.visualCenter;
-        final pt = camera.project(Vec3(c2d.x, c2d.y, 12.0)).$1;
+        final labelPt3D = Vec3(c2d.x, c2d.y, 12.0);
+        if (isWalk &&
+            camera.eyePosCm != null &&
+            (labelPt3D - camera.eyePosCm!).dot(camera.forward) < 15.0) {
+          continue;
+        }
+        final pt = camera.project(labelPt3D).$1;
         final tp = sceneCache.textCache.getOrLayout(
           text: '${zone.name}\n${zone.areaSqM.toStringAsFixed(2)} м²',
           fontSize: 11.5,

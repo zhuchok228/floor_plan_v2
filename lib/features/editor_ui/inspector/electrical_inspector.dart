@@ -8,6 +8,7 @@ import '../../../core/units/unit_formatter.dart';
 import '../../../domain/commands/electrical_commands.dart';
 import '../../../domain/models/editor_enums.dart';
 import '../../../domain/models/electrical_item.dart';
+import '../../electrical_pro/electrical_pro_calculator.dart';
 import '../dialogs/electrical_dialogs.dart';
 import '../utils/cad_ui_helpers.dart';
 
@@ -258,6 +259,99 @@ class ElectricalInspectorContent extends StatelessWidget {
               ],
             ),
           ),
+        const SizedBox(height: 10),
+        Text(
+          'Линия автомата (Щит DIN):',
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.bold,
+            color: isDark ? Colors.white70 : Colors.black87,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Wrap(
+          spacing: 4,
+          runSpacing: 4,
+          children: [
+            for (final preset in kElectricalCircuitPresets)
+              ChoiceChip(
+                visualDensity: VisualDensity.compact,
+                label: Text(
+                  '${preset.code} (${preset.breakerAmps}А)',
+                  style: const TextStyle(fontSize: 10),
+                ),
+                selected:
+                    ElectricalProCalculator.inferCircuitGroupCode(item) ==
+                        preset.code,
+                onSelected: (_) {
+                  controller.docStore.execute(
+                    UpdateElectricalCommand(
+                      itemId: item.id,
+                      circuitGroupId: preset.code,
+                    ),
+                  );
+                },
+              ),
+          ],
+        ),
+        if (item.type == ElectricalType.switchItem) ...[
+          const SizedBox(height: 8),
+          Text(
+            'Связанные светильники:',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+              color: isDark ? Colors.white70 : Colors.black87,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Builder(
+            builder: (_) {
+              final lights = doc.electricalItems
+                  .where((e) => e.type == ElectricalType.light)
+                  .toList();
+              if (lights.isEmpty) {
+                return Text(
+                  'Нет светильников на плане',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    color: isDark ? Colors.white38 : Colors.black45,
+                  ),
+                );
+              }
+              return Wrap(
+                spacing: 4,
+                runSpacing: 4,
+                children: [
+                  for (final lt in lights)
+                    FilterChip(
+                      visualDensity: VisualDensity.compact,
+                      label: Text(
+                        lt.groupLabel.isNotEmpty ? lt.groupLabel : lt.name,
+                        style: const TextStyle(fontSize: 10),
+                      ),
+                      selected: item.linkedSwitchIds.contains(lt.id) ||
+                          lt.linkedSwitchIds.contains(item.id),
+                      onSelected: (sel) {
+                        final next = List<String>.from(item.linkedSwitchIds);
+                        if (sel) {
+                          if (!next.contains(lt.id)) next.add(lt.id);
+                        } else {
+                          next.remove(lt.id);
+                        }
+                        controller.docStore.execute(
+                          UpdateElectricalCommand(
+                            itemId: item.id,
+                            linkedSwitchIds: next,
+                          ),
+                        );
+                      },
+                    ),
+                ],
+              );
+            },
+          ),
+        ],
         const SizedBox(height: 10),
         Row(
           children: [

@@ -22,10 +22,13 @@ import '../../domain/models/editor_enums.dart';
 import '../../domain/models/project_document.dart';
 import '../../domain/models/tile_layout_config.dart';
 import '../../domain/models/wall.dart';
+import '../../features/electrical_pro/electrical_pro_calculator.dart';
+import '../../features/engineering/engineering_calculator.dart';
 import '../../features/tile_studio/tile_calculator.dart';
 import '../../features/tile_studio/tile_models.dart';
 import 'dimension_painter.dart';
 import 'electrical_painter.dart';
+import 'engineering_painter.dart';
 import 'wall_opening_painter.dart';
 
 class CadTextPainterCache {
@@ -180,6 +183,7 @@ class CadDerivedGeometryCache {
       zoneTileReports = {};
   Map<String, Path> zonePaths = {};
   List<ValidationIssue> validationIssues = const [];
+  ElectricalProReport? electricalProReport;
 
   void ensureUpdated(
     ProjectDocument doc,
@@ -347,14 +351,18 @@ class CadDerivedGeometryCache {
     final visibleConstructives = doc.constructiveElements
         .where((c) => isStatusVisibleInPhase(c.status, phaseFilter))
         .toList();
-    validationIssues = ValidationService.validate(
-      walls: visibleWallGeos,
-      openings: visibleOpenings.map((o) => o.toGeo()).toList(),
-      objects: doc.objects.map((o) => o.toGeo()).toList(),
-      electrical: doc.electricalItems.map((e) => e.toGeo()).toList(),
-      constructives: visibleConstructives.map((c) => c.toGeo()).toList(),
-      zones: doc.zones.map((z) => z.toSeed()).toList(),
-    );
+    validationIssues = [
+      ...ValidationService.validate(
+        walls: visibleWallGeos,
+        openings: visibleOpenings.map((o) => o.toGeo()).toList(),
+        objects: doc.objects.map((o) => o.toGeo()).toList(),
+        electrical: doc.electricalItems.map((e) => e.toGeo()).toList(),
+        constructives: visibleConstructives.map((c) => c.toGeo()).toList(),
+        zones: doc.zones.map((z) => z.toSeed()).toList(),
+      ),
+      ...EngineeringCalculator.validateEngineering(doc),
+    ];
+    electricalProReport = ElectricalProCalculator.calculate(doc);
   }
 
   static int _tileConfigHash(TileLayoutConfig c) => Object.hash(
@@ -969,7 +977,12 @@ class Cad2DPainter extends CustomPainter {
         (uiChromeStore.showGrid ? 128 : 0) |
         (uiChromeStore.isDarkTheme ? 256 : 0) |
         (doc.unitFormat.index << 9) |
-        (uiChromeStore.renovationPhaseFilter.index << 12);
+        (uiChromeStore.renovationPhaseFilter.index << 12) |
+        (l.showCableRouting ? (1 << 15) : 0) |
+        (l.showSwitchLinks ? (1 << 16) : 0) |
+        (l.showPlumbingLayer ? (1 << 17) : 0) |
+        (l.showHeatedFloorLayer ? (1 << 18) : 0) |
+        (l.showHvacLayer ? (1 << 19) : 0);
   }
 
   Cad2DPainter({
@@ -1460,8 +1473,29 @@ class Cad2DPainter extends CustomPainter {
       }
     }
 
-    // 10. Electrical items & preview
+    // 9b. Engineering Systems (VK, Heated Floor, HVAC)
+    EngineeringPainter.paint(
+      canvas,
+      doc,
+      canvasScale: canvasScale,
+      isDarkTheme: isDarkTheme,
+      phaseFilter: phaseFilter,
+      textCache: textCache,
+    );
+
+    // 10. Electrical items, cable routing, switch links & preview
     if (layers.showElectricalLayer) {
+      ElectricalPainter.paintCableRoutingAndLinks(
+        canvas,
+        doc,
+        proReport: derived.electricalProReport,
+        showCableRouting: layers.showCableRouting,
+        showSwitchLinks: layers.showSwitchLinks,
+        selectedElectricalId: selectedElectricalItem?.id,
+        canvasScale: canvasScale,
+        isDarkTheme: isDarkTheme,
+        textCache: textCache,
+      );
       for (final item in doc.electricalItems) {
         final isSel = selectedElectricalItem?.id == item.id ||
             selectedElectricalIds.contains(item.id);

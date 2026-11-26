@@ -1,0 +1,261 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:floor_plan/core/geometry/vec2.dart';
+import 'package:floor_plan/domain/commands/block_commands.dart';
+import 'package:floor_plan/domain/commands/engineering_commands.dart';
+import 'package:floor_plan/domain/models/custom_block.dart';
+import 'package:floor_plan/domain/models/editor_enums.dart';
+import 'package:floor_plan/domain/models/electrical_item.dart';
+import 'package:floor_plan/domain/models/engineering_item.dart';
+import 'package:floor_plan/domain/models/interior_object.dart';
+import 'package:floor_plan/domain/models/project_document.dart';
+import 'package:floor_plan/domain/models/room_zone.dart';
+import 'package:floor_plan/domain/models/wall.dart';
+import 'package:floor_plan/domain/models/wall_opening.dart';
+import 'package:floor_plan/engine/cad_2d/cad_2d_painter.dart' show CadDerivedGeometryCache;
+import 'package:floor_plan/engine/cad_2d/selection_hit_tester.dart';
+import 'package:floor_plan/features/engineering/engineering_calculator.dart';
+import 'package:floor_plan/features/estimate/snapshot_comparison.dart';
+import 'package:floor_plan/features/kitchen_builder/kitchen_generator.dart';
+import 'package:floor_plan/services/export/dxf_exporter.dart';
+import 'package:floor_plan/services/export/svg_exporter.dart';
+import 'package:floor_plan/services/persistence/project_serializer.dart';
+
+void main() {
+  group('Creator #13 & ADV-4 — Engineering, Kitchen, Blocks, Snapshots, Unhosted Openings', () {
+    test('Heated floor 15 cm inset & fixed furniture deduction @ 150 W/m2', () {
+      final zone = RoomZone(
+        id: 'bath_1',
+        name: 'Санузел',
+        colorArgb: 0xFF06B6D4,
+        polygon: const [
+          Vec2(0, 0),
+          Vec2(200, 0),
+          Vec2(200, 200),
+          Vec2(0, 200),
+        ],
+      );
+      final objects = [
+        InteriorObject(
+          category: 'Сантехника',
+          name: 'Ванна акриловая 170×75',
+          position: const Vec2(100, 100),
+          widthMeters: 1.70,
+          depthMeters: 0.75,
+          heightMeters: 0.60,
+        ),
+        InteriorObject(
+          category: 'Мебель',
+          name: 'Пуф декоративный',
+          position: const Vec2(60, 150),
+          widthMeters: 0.40,
+          depthMeters: 0.40,
+          heightMeters: 0.45,
+        ),
+      ];
+
+      final hf = EngineeringCalculator.buildHeatedFloorZone(zone, objects);
+      // 200x200 cm inset by 15 cm each side -> 170x170 cm = 2.89 m2 minus bath (1.7*0.75=1.275 m2) = 1.615 -> 1.62 m2
+      expect(hf.netAreaSqM, closeTo(1.62, 0.05));
+      expect(hf.totalWatts, closeTo(hf.netAreaSqM * 150.0, 5.0));
+      expect(hf.thermostatPosition, isNotNull);
+    });
+
+    test('VK drain Ø50 slope check flags out-of-range slope and passes 2.5 cm/m', () {
+      final doc = ProjectDocument();
+      doc.engineeringItems.addAll([
+        EngineeringItem(
+          id: 'bad_drain',
+          system: EngineeringSystem.plumbing,
+          kind: EngineeringKind.pipeDrain50,
+          name: 'Слив Ø50 плохой',
+          position: const Vec2(0, 0),
+          endPosition: const Vec2(150, 0),
+          diameterMm: 50,
+          slopeCmPerM: 0.8,
+        ),
+        EngineeringItem(
+          id: 'ok_drain',
+          system: EngineeringSystem.plumbing,
+          kind: EngineeringKind.pipeDrain50,
+          name: 'Слив Ø50 норма',
+          position: const Vec2(0, 50),
+          endPosition: const Vec2(150, 50),
+          diameterMm: 50,
+          slopeCmPerM: 2.5,
+        ),
+      ]);
+
+      final issues = EngineeringCalculator.validateEngineering(doc);
+      expect(issues.length, 1);
+      expect(issues.single.code, 'vk_drain_slope');
+      expect(issues.single.entityIds, ['bad_drain']);
+
+      final cmd = AddEngineeringItemCommand(
+        EngineeringItem(
+          system: EngineeringSystem.hvac,
+          kind: EngineeringKind.radiator,
+          name: 'Радиатор 1200 Вт',
+          position: const Vec2(200, 10),
+          powerWatts: 1200,
+        ),
+      );
+      cmd.execute(doc);
+      final report = EngineeringCalculator.calculateReport(doc);
+      expect(report.drain50Meters, closeTo(3.0, 0.01));
+      expect(report.radiatorsCount, 1);
+      expect(report.radiatorsTotalWatts, 1200);
+      cmd.undo(doc);
+      expect(doc.engineeringItems.length, 2);
+    });
+
+    test('KitchenGenerator produces Linear/L/U, Work Triangle, 600mm backsplash & sockets', () {
+      final wall = Wall(const Vec2(0, 0), const Vec2(450, 0));
+      final lShape = KitchenGenerator.generate(
+        layout: KitchenLayoutType.lShape,
+        originWorld: const Vec2(20, 10),
+        moduleWidthMm: 600,
+        totalLengthM: 3.0,
+        wingLengthM: 1.8,
+        walls: [wall],
+      );
+      expect(lShape.objects.length, greaterThanOrEqualTo(5));
+      expect(lShape.electricalItems.length, greaterThanOrEqualTo(3));
+      expect(
+        lShape.electricalItems.any((e) => e.circuitGroupId == 'ГР-4'),
+        isTrue,
+      );
+      expect(
+        lShape.backsplashAreaSqM,
+        closeTo(lShape.totalRunLengthM * 0.60, 0.02),
+      );
+      expect(lShape.workTriangle.totalPerimeterM, greaterThan(2.0));
+
+      final uShape = KitchenGenerator.generate(
+        layout: KitchenLayoutType.uShape,
+        originWorld: const Vec2(20, 10),
+        moduleWidthMm: 450,
+        totalLengthM: 2.7,
+        wingLengthM: 1.5,
+      );
+      expect(uShape.objects.length, greaterThan(lShape.objects.length - 1));
+    });
+
+    test('CustomBlock save/insert/undo and ProjectSnapshot compare/restore', () {
+      final doc = ProjectDocument();
+      doc.walls.addAll([
+        Wall(const Vec2(0, 0), const Vec2(400, 0)),
+        Wall(const Vec2(400, 0), const Vec2(400, 300)),
+        Wall(const Vec2(400, 300), const Vec2(0, 300)),
+        Wall(const Vec2(0, 300), const Vec2(0, 0)),
+      ]);
+      doc.rebuildAutoZones();
+
+      final block = CustomBlock(
+        name: 'Обеденная группа',
+        objects: [
+          InteriorObject(
+            category: 'Столы',
+            name: 'Стол 120×80',
+            position: Vec2.zero,
+            widthMeters: 1.2,
+            depthMeters: 0.8,
+            heightMeters: 0.75,
+          ),
+        ],
+        electricalItems: [
+          ElectricalItem(
+            name: 'Люстра над столом',
+            type: ElectricalType.light,
+            subType: 'chandelier',
+            position: Vec2.zero,
+          ),
+        ],
+      );
+
+      final saveBlockCmd = SaveCustomBlockCommand(block);
+      saveBlockCmd.execute(doc);
+      expect(doc.customBlocks.length, 1);
+
+      final insertCmd = InsertCustomBlockCommand(
+        block: block,
+        targetCenter: const Vec2(200, 150),
+      );
+      insertCmd.execute(doc);
+      expect(doc.objects.length, 1);
+      expect(doc.objects.single.position.x, closeTo(200, 0.01));
+      expect(doc.electricalItems.length, 1);
+
+      final snapA = SnapshotMetrics.createSnapshot(doc, name: 'Вариант А');
+      doc.objects.add(
+        InteriorObject(
+          category: 'Хранение',
+          name: 'Шкаф 200×60',
+          position: const Vec2(100, 60),
+          widthMeters: 2.0,
+          depthMeters: 0.6,
+          heightMeters: 2.2,
+        ),
+      );
+      final snapB = SnapshotMetrics.createSnapshot(doc, name: 'Вариант Б');
+      expect(snapB.storageVolumeCuM, greaterThan(snapA.storageVolumeCuM));
+      expect(snapB.budgetOptimalRub, greaterThanOrEqualTo(snapA.budgetOptimalRub));
+
+      doc.snapshots.addAll([snapA, snapB]);
+      final encoded = ProjectSerializer.encode(doc);
+      final decoded = ProjectSerializer.decodeDocument(encoded);
+      expect(decoded.customBlocks.length, 1);
+      expect(decoded.snapshots.length, 2);
+
+      final restoreCmd = RestoreProjectSnapshotCommand(
+        targetDocument: ProjectSerializer.decodeDocument(
+          jsonEncode(snapA.documentJson),
+        ),
+        snapshotName: snapA.name,
+      );
+      restoreCmd.execute(doc);
+      expect(doc.objects.length, 1);
+      expect(doc.snapshots.length, 2); // snapshots preserved across restore!
+      restoreCmd.undo(doc);
+      expect(doc.objects.length, 2);
+
+      insertCmd.undo(doc);
+      expect(doc.objects.length, 1);
+    });
+
+    test('ADV-4: resolveOpeningHostWall geometric fallback works across hit test, DXF, SVG', () {
+      final doc = ProjectDocument();
+      final wall = Wall(const Vec2(0, 0), const Vec2(400, 0));
+      doc.walls.add(wall);
+      final unhostedDoor = WallOpening(
+        type: OpeningType.door,
+        subtypeName: 'door_single',
+        position: const Vec2(200, 3), // 3 cm from axis, hostWallId omitted
+        widthMeters: 0.9,
+        rotation: 0,
+        hostWallId: null,
+      );
+      doc.openings.add(unhostedDoor);
+
+      final resolved = doc.resolveOpeningHostWall(unhostedDoor);
+      expect(resolved?.id, wall.id);
+
+      final cache = CadDerivedGeometryCache();
+      cache.ensureUpdated(doc, 1);
+      final hit = SelectionHitTester.hitTestTap(
+        worldPos: const Offset(200, 3),
+        canvasScale: 1.0,
+        doc: doc,
+        derivedCache: cache,
+      );
+      expect(hit, isA<HitOpening>());
+      expect((hit as HitOpening).opening.id, unhostedDoor.id);
+
+      final dxf = DxfExporter.export(doc);
+      expect(dxf, contains('A-DOOR'));
+      final svg = SvgExporter.exportPlan(doc);
+      expect(svg, contains('<svg'));
+    });
+  });
+}

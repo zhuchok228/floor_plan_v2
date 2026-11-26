@@ -8,6 +8,7 @@ import '../../../domain/commands/electrical_commands.dart';
 import '../../../domain/models/editor_enums.dart';
 import '../../../domain/models/electrical_item.dart';
 import '../../../domain/models/wall.dart';
+import '../../electrical_pro/electrical_pro_calculator.dart';
 import '../utils/cad_ui_helpers.dart';
 import 'dialog_controller_scope.dart';
 
@@ -702,6 +703,106 @@ void showElectricalItemConfigDialog(
                         );
                       },
                     ),
+                    const SizedBox(height: 10),
+                    Text(
+                      'Группа автомата (Щит DIN / Кабель):',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 12,
+                        color: labelColor,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final preset in kElectricalCircuitPresets)
+                          ChoiceChip(
+                            visualDensity: VisualDensity.compact,
+                            label: Text(
+                              preset.labelRu,
+                              style: const TextStyle(fontSize: 10.5),
+                            ),
+                            selected:
+                                ElectricalProCalculator.inferCircuitGroupCode(
+                                        item) ==
+                                    preset.code,
+                            onSelected: (_) {
+                              controller.docStore.execute(
+                                UpdateElectricalCommand(
+                                  itemId: item.id,
+                                  circuitGroupId: preset.code,
+                                ),
+                              );
+                              setDlgState(() {});
+                            },
+                          ),
+                      ],
+                    ),
+                    if (item.type == ElectricalType.switchItem) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        'Управление светильниками (связи на плане):',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 12,
+                          color: labelColor,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Builder(
+                        builder: (_) {
+                          final lights = controller
+                              .docStore.document.electricalItems
+                              .where((e) => e.type == ElectricalType.light)
+                              .toList();
+                          if (lights.isEmpty) {
+                            return Text(
+                              'Светильники ещё не размещены',
+                              style: TextStyle(fontSize: 11, color: subTextColor),
+                            );
+                          }
+                          return Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              for (final lt in lights)
+                                FilterChip(
+                                  visualDensity: VisualDensity.compact,
+                                  label: Text(
+                                    lt.groupLabel.isNotEmpty
+                                        ? '${lt.name} (${lt.groupLabel})'
+                                        : lt.name,
+                                    style: const TextStyle(fontSize: 10.5),
+                                  ),
+                                  selected: item.linkedSwitchIds
+                                          .contains(lt.id) ||
+                                      lt.linkedSwitchIds.contains(item.id),
+                                  onSelected: (sel) {
+                                    final next =
+                                        List<String>.from(item.linkedSwitchIds);
+                                    if (sel) {
+                                      if (!next.contains(lt.id)) {
+                                        next.add(lt.id);
+                                      }
+                                    } else {
+                                      next.remove(lt.id);
+                                    }
+                                    controller.docStore.execute(
+                                      UpdateElectricalCommand(
+                                        itemId: item.id,
+                                        linkedSwitchIds: next,
+                                      ),
+                                    );
+                                    setDlgState(() {});
+                                  },
+                                ),
+                            ],
+                          );
+                        },
+                      ),
+                    ],
                     const SizedBox(height: 10),
                     CheckboxListTile(
                       dense: true,

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../app/app_controller.dart';
 import '../../../domain/models/editor_enums.dart';
+import '../utils/cad_ui_helpers.dart';
 
 class MultiSelectBar extends StatelessWidget {
   final AppController controller;
@@ -184,6 +185,14 @@ class MultiSelectBar extends StatelessWidget {
                             onTap: () => controller.assembleSocketBlock71Mm(),
                           ),
                         ],
+                        if (selObjs.isNotEmpty || selElecs.isNotEmpty) ...[
+                          const SizedBox(width: 6),
+                          _barBtn(
+                            label: 'В сборку',
+                            icon: Icons.widgets_outlined,
+                            onTap: () => _promptSaveCustomBlock(context),
+                          ),
+                        ],
                         const SizedBox(width: 10),
                         FilledButton.icon(
                           style: FilledButton.styleFrom(
@@ -258,5 +267,48 @@ class MultiSelectBar extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _promptSaveCustomBlock(BuildContext context) async {
+    final nameCtrl = TextEditingController(
+      text: 'Сборка ${controller.docStore.document.customBlocks.length + 1}',
+    );
+    final isDark = controller.uiStore.isDarkTheme;
+    final res = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+        title: const Text('Сохранить в «Мои сборки»'),
+        content: TextField(
+          key: const ValueKey('custom_block_name_input'),
+          controller: nameCtrl,
+          autofocus: true,
+          decoration: const InputDecoration(
+            labelText: 'Название сборки',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(null),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(nameCtrl.text.trim()),
+            child: const Text('Сохранить'),
+          ),
+        ],
+      ),
+    );
+    nameCtrl.dispose();
+    if (res != null && res.isNotEmpty) {
+      final saved = await controller.saveSelectionAsCustomBlock(res);
+      if (saved != null && context.mounted) {
+        showFloatingSnackBar(
+          context,
+          'Сборка «${saved.name}» сохранена (${saved.totalItemsCount} элем.)',
+        );
+      }
+    }
   }
 }

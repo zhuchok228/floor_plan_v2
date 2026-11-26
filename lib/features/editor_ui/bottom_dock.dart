@@ -6,9 +6,12 @@ import 'package:flutter/material.dart';
 import '../../app/app_controller.dart';
 import '../../domain/commands/document_commands.dart';
 import '../../domain/models/editor_enums.dart';
+import '../../engine/render_3d/camera_3d.dart';
 import 'bottom_status_bar.dart';
+import 'dialogs/moodboard_dialog.dart';
 import 'flyouts/construction_flyout.dart';
 import 'flyouts/electrical_flyout.dart';
+import 'flyouts/engineering_flyout.dart';
 import 'flyouts/furniture_flyout.dart';
 import 'flyouts/snapping_flyout.dart';
 import 'flyouts/templates_flyout.dart';
@@ -17,10 +20,12 @@ import 'utils/cad_ui_helpers.dart';
 
 class BottomDock extends StatefulWidget {
   final AppController controller;
+  final VoidCallback? onCapturePng2x;
 
   const BottomDock({
     super.key,
     required this.controller,
+    this.onCapturePng2x,
   });
 
   @override
@@ -61,7 +66,10 @@ class _BottomDockState extends State<BottomDock> {
           alignment: Alignment.bottomCenter,
           child: SafeArea(
             child: is3DMode
-                ? _Bottom3DBar(controller: ctrl)
+                ? _Bottom3DBar(
+                    controller: ctrl,
+                    onCapturePng2x: widget.onCapturePng2x,
+                  )
                 : Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -141,13 +149,13 @@ class _BottomDockState extends State<BottomDock> {
                         children: [
                           Container(
                             margin: const EdgeInsets.only(
-                              left: 96,
-                              right: 14,
+                              left: 80,
+                              right: 6,
                               bottom: 4,
                             ),
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 6,
+                              horizontal: 4,
+                              vertical: 5,
                             ),
                             decoration: BoxDecoration(
                               color: isDark
@@ -257,8 +265,8 @@ class _BottomDockState extends State<BottomDock> {
                                     horizontal: 1,
                                   ),
                                   padding: const EdgeInsets.symmetric(
-                                    horizontal: 7,
-                                    vertical: 7,
+                                    horizontal: 5,
+                                    vertical: 6,
                                   ),
                                   decoration: BoxDecoration(
                                     color: ctrl.uiStore.activeDockFlyout ==
@@ -315,8 +323,8 @@ class _BottomDockState extends State<BottomDock> {
                                     horizontal: 1,
                                   ),
                                   padding: const EdgeInsets.symmetric(
-                                    horizontal: 7,
-                                    vertical: 7,
+                                    horizontal: 5,
+                                    vertical: 6,
                                   ),
                                   decoration: BoxDecoration(
                                     color: (ctrl.uiStore.activeDockFlyout ==
@@ -372,6 +380,75 @@ class _BottomDockState extends State<BottomDock> {
                               InkWell(
                                 onTap: () {
                                   final next = ctrl.uiStore.activeDockFlyout ==
+                                          ActiveDockFlyout.engineering
+                                      ? ActiveDockFlyout.none
+                                      : ActiveDockFlyout.engineering;
+                                  ctrl.uiStore.setActiveDockFlyout(next);
+                                },
+                                borderRadius: BorderRadius.circular(8),
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 150),
+                                  margin: const EdgeInsets.symmetric(
+                                    horizontal: 1,
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 5,
+                                    vertical: 6,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: (ctrl.uiStore.activeDockFlyout ==
+                                                ActiveDockFlyout.engineering ||
+                                            ctrl.uiStore
+                                                    .pendingEngineeringPreset !=
+                                                null)
+                                        ? const Color(0xFF0EA5E9)
+                                        : (isDark
+                                            ? Colors.transparent
+                                            : const Color(0xFFF1F5F9)),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        Icons.plumbing_rounded,
+                                        size: 14,
+                                        color: (ctrl.uiStore.activeDockFlyout ==
+                                                    ActiveDockFlyout
+                                                        .engineering ||
+                                                ctrl.uiStore
+                                                        .pendingEngineeringPreset !=
+                                                    null)
+                                            ? Colors.white
+                                            : (isDark
+                                                ? Colors.white70
+                                                : Colors.black87),
+                                      ),
+                                      const SizedBox(width: 3),
+                                      Text(
+                                        'Инженерка ▾',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                          color: (ctrl.uiStore
+                                                          .activeDockFlyout ==
+                                                      ActiveDockFlyout
+                                                          .engineering ||
+                                                  ctrl.uiStore
+                                                          .pendingEngineeringPreset !=
+                                                      null)
+                                              ? Colors.white
+                                              : (isDark
+                                                  ? Colors.white
+                                                  : Colors.black87),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              InkWell(
+                                onTap: () {
+                                  final next = ctrl.uiStore.activeDockFlyout ==
                                           ActiveDockFlyout.textures
                                       ? ActiveDockFlyout.none
                                       : ActiveDockFlyout.textures;
@@ -380,8 +457,8 @@ class _BottomDockState extends State<BottomDock> {
                                 borderRadius: BorderRadius.circular(10),
                                 child: Container(
                                   padding: const EdgeInsets.symmetric(
-                                    horizontal: 7,
-                                    vertical: 7,
+                                    horizontal: 5,
+                                    vertical: 6,
                                   ),
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
@@ -594,7 +671,7 @@ class _BottomDockState extends State<BottomDock> {
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
         margin: const EdgeInsets.symmetric(horizontal: 1),
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 7),
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 6),
         decoration: BoxDecoration(
           color: isSel
               ? const Color(0xFF0D99FF)
@@ -667,6 +744,11 @@ class _BottomDockState extends State<BottomDock> {
         width = 470;
         content = ElectricalFlyout(controller: ctrl);
         break;
+      case ActiveDockFlyout.engineering:
+        alignment = Alignment.bottomCenter;
+        width = 460;
+        content = EngineeringFlyout(controller: ctrl);
+        break;
       case ActiveDockFlyout.snapping:
         alignment = Alignment.bottomRight;
         width = 400;
@@ -719,126 +801,239 @@ class _BottomDockState extends State<BottomDock> {
 
 class _Bottom3DBar extends StatelessWidget {
   final AppController controller;
+  final VoidCallback? onCapturePng2x;
 
-  const _Bottom3DBar({required this.controller});
+  const _Bottom3DBar({
+    required this.controller,
+    this.onCapturePng2x,
+  });
+
+  String _formatSunHour(double h) {
+    final hrs = h.floor().clamp(0, 23);
+    final mins = ((h - hrs) * 60).round().clamp(0, 59);
+    return '${hrs.toString().padLeft(2, '0')}:${mins.toString().padLeft(2, '0')}';
+  }
 
   @override
   Widget build(BuildContext context) {
-    final isDark = controller.uiStore.isDarkTheme;
-    final wallViewMode3D = controller.uiStore.wallViewMode3D;
-    final wallHeightMeters = controller.docStore.document.wallHeightMeters;
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        controller.docStore,
+        controller.uiStore,
+        controller.viewportStore,
+      ]),
+      builder: (context, _) {
+        final isDark = controller.uiStore.isDarkTheme;
+        final wallViewMode3D = controller.uiStore.wallViewMode3D;
+        final doc = controller.docStore.document;
+        final wallHeightMeters = doc.wallHeightMeters;
+        final isWalk =
+            controller.viewportStore.cameraMode3D == CameraMode3D.walkthrough;
+        final useWebGl = controller.uiStore.useWebGl3D;
 
-    return Container(
-      margin: const EdgeInsets.only(left: 168, right: 14, bottom: 14),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      decoration: BoxDecoration(
-        color: (isDark ? const Color(0xFF1E293B) : Colors.white)
-            .withValues(alpha: 0.96),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: isDark ? Colors.white24 : const Color(0xFFCBD5E1),
-        ),
-        boxShadow: const [
-          BoxShadow(
-            color: Colors.black26,
-            blurRadius: 16,
-            offset: Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Wrap(
-        spacing: 14,
-        runSpacing: 8,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(
-                Icons.visibility_outlined,
-                color: Color(0xFF38BDF8),
-                size: 19,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                'Вид стен:',
-                style: TextStyle(
-                  color: isDark ? Colors.white : const Color(0xFF0F172A),
-                  fontWeight: FontWeight.bold,
-                  fontSize: 13,
-                ),
+        return Container(
+          margin: const EdgeInsets.only(left: 168, right: 14, bottom: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            color: (isDark ? const Color(0xFF1E293B) : Colors.white)
+                .withValues(alpha: 0.96),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: isDark ? Colors.white24 : const Color(0xFFCBD5E1),
+            ),
+            boxShadow: const [
+              BoxShadow(
+                color: Colors.black26,
+                blurRadius: 16,
+                offset: Offset(0, 4),
               ),
             ],
           ),
-          ChoiceChip(
-            label: const Text('Авто (Симс)'),
-            selected: wallViewMode3D == WallViewMode3D.cutawaySims,
-            onSelected: (_) =>
-                controller.uiStore.setWallViewMode3D(WallViewMode3D.cutawaySims),
-          ),
-          ChoiceChip(
-            label: const Text('Все стены'),
-            selected: wallViewMode3D == WallViewMode3D.fullWalls,
-            onSelected: (_) =>
-                controller.uiStore.setWallViewMode3D(WallViewMode3D.fullWalls),
-          ),
-          ChoiceChip(
-            label: const Text('Низкие'),
-            selected: wallViewMode3D == WallViewMode3D.lowWalls,
-            onSelected: (_) =>
-                controller.uiStore.setWallViewMode3D(WallViewMode3D.lowWalls),
-          ),
-          const SizedBox(width: 6),
-          Row(
-            mainAxisSize: MainAxisSize.min,
+          child: Wrap(
+            spacing: 10,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              const Icon(Icons.height, color: Color(0xFF34D399), size: 20),
-              const SizedBox(width: 4),
-              Text(
-                'Высота:',
-                style: TextStyle(
-                  color: isDark ? Colors.white : const Color(0xFF0F172A),
-                  fontWeight: FontWeight.bold,
-                  fontSize: 13,
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.visibility_outlined,
+                    color: Color(0xFF38BDF8),
+                    size: 18,
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    'Вид стен:',
+                    style: TextStyle(
+                      color: isDark ? Colors.white : const Color(0xFF0F172A),
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                ],
+              ),
+              ChoiceChip(
+                label: const Text('Авто (Симс)'),
+                selected: wallViewMode3D == WallViewMode3D.cutawaySims,
+                onSelected: (_) => controller.uiStore
+                    .setWallViewMode3D(WallViewMode3D.cutawaySims),
+              ),
+              ChoiceChip(
+                label: const Text('Все стены'),
+                selected: wallViewMode3D == WallViewMode3D.fullWalls,
+                onSelected: (_) => controller.uiStore
+                    .setWallViewMode3D(WallViewMode3D.fullWalls),
+              ),
+              ChoiceChip(
+                label: const Text('Низкие'),
+                selected: wallViewMode3D == WallViewMode3D.lowWalls,
+                onSelected: (_) =>
+                    controller.uiStore.setWallViewMode3D(WallViewMode3D.lowWalls),
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.height, color: Color(0xFF34D399), size: 18),
+                  const SizedBox(width: 4),
+                  SizedBox(
+                    width: 110,
+                    child: Slider(
+                      value: wallHeightMeters.clamp(0.2, 4.5),
+                      min: 0.2,
+                      max: 4.5,
+                      divisions: 43,
+                      activeColor: const Color(0xFF34D399),
+                      label: '${wallHeightMeters.toStringAsFixed(2)} м',
+                      onChanged: (v) {
+                        controller.docStore.execute(UpdateWallHeightCommand(v));
+                      },
+                    ),
+                  ),
+                  Text(
+                    '${wallHeightMeters.toStringAsFixed(2)} м',
+                    style: const TextStyle(
+                      color: Color(0xFF059669),
+                      fontWeight: FontWeight.w800,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                ],
+              ),
+              ChoiceChip(
+                key: const ValueKey('walkthrough_toggle_chip'),
+                avatar: Icon(
+                  Icons.directions_walk_rounded,
+                  size: 16,
+                  color: isWalk ? Colors.white : const Color(0xFF38BDF8),
                 ),
+                label: const Text(
+                  'Прогулка (1-е лицо)',
+                  style: TextStyle(fontSize: 11.5),
+                ),
+                selected: isWalk,
+                onSelected: (_) =>
+                    controller.viewportStore.toggleWalkthroughMode(doc),
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.wb_sunny_outlined,
+                    color: Color(0xFFFBBF24),
+                    size: 17,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    'Время суток: ${_formatSunHour(doc.sunTimeHours)}',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: isDark ? Colors.white : const Color(0xFF0F172A),
+                    ),
+                  ),
+                  SizedBox(
+                    width: 110,
+                    child: Slider(
+                      key: const ValueKey('sun_time_slider'),
+                      value: doc.sunTimeHours.clamp(7.0, 22.0),
+                      min: 7.0,
+                      max: 22.0,
+                      divisions: 30,
+                      activeColor: const Color(0xFFFBBF24),
+                      label: _formatSunHour(doc.sunTimeHours),
+                      onChanged: (v) {
+                        controller.docStore.execute(
+                          UpdateSunSettingsCommand(
+                            sunTimeHours: v,
+                            mergeKey: 'sun_time',
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              OutlinedButton.icon(
+                key: const ValueKey('moodboard_open_btn'),
+                onPressed: () => showMoodboardDialog(context, controller),
+                icon: const Icon(Icons.palette_outlined, size: 16),
+                label: const Text('Палитра', style: TextStyle(fontSize: 11.5)),
+              ),
+              OutlinedButton.icon(
+                key: const ValueKey('add_bookmark_btn'),
+                onPressed: () {
+                  final bm = controller.viewportStore.createBookmarkSnapshot(
+                    'Ракурс ${doc.cameraBookmarks.length + 1}',
+                  );
+                  controller.docStore.execute(
+                    ManageCameraBookmarkCommand.add(bm),
+                  );
+                  showFloatingSnackBar(context, 'Сохранён ракурс «${bm.name}»');
+                },
+                icon: const Icon(Icons.bookmark_add_outlined, size: 16),
+                label: const Text('+ Ракурс', style: TextStyle(fontSize: 11.5)),
+              ),
+              for (final bm in doc.cameraBookmarks)
+                InputChip(
+                  label: Text(bm.name, style: const TextStyle(fontSize: 11)),
+                  onPressed: () =>
+                      controller.viewportStore.applyCameraBookmark(bm),
+                  onDeleted: () => controller.docStore.execute(
+                    ManageCameraBookmarkCommand.remove(bm.id),
+                  ),
+                ),
+              if (onCapturePng2x != null)
+                OutlinedButton.icon(
+                  key: const ValueKey('snapshot_png_2x_btn'),
+                  onPressed: onCapturePng2x,
+                  icon: const Icon(Icons.camera_alt_outlined, size: 16),
+                  label: const Text('PNG 2×', style: TextStyle(fontSize: 11.5)),
+                ),
+              ChoiceChip(
+                key: const ValueKey('webgl_bridge_toggle_chip'),
+                label: Text(
+                  useWebGl ? 'WebGL Three.js' : 'Native 3D',
+                  style: const TextStyle(fontSize: 11),
+                ),
+                selected: useWebGl,
+                onSelected: (v) => controller.uiStore.setUseWebGl3D(v),
+              ),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: isDark ? Colors.white : const Color(0xFF0F172A),
+                  side: BorderSide(
+                    color: isDark ? Colors.white38 : const Color(0xFFCBD5E1),
+                  ),
+                ),
+                onPressed: () => controller.viewportStore.reset3DCamera(),
+                icon: const Icon(Icons.center_focus_strong, size: 16),
+                label: const Text('Сбросить ракурс'),
               ),
             ],
           ),
-          SizedBox(
-            width: 150,
-            child: Slider(
-              value: wallHeightMeters.clamp(0.2, 4.5),
-              min: 0.2,
-              max: 4.5,
-              divisions: 43,
-              activeColor: const Color(0xFF34D399),
-              label: '${wallHeightMeters.toStringAsFixed(2)} м',
-              onChanged: (v) {
-                controller.docStore.execute(UpdateWallHeightCommand(v));
-              },
-            ),
-          ),
-          Text(
-            '${wallHeightMeters.toStringAsFixed(2)} м',
-            style: const TextStyle(
-              color: Color(0xFF059669),
-              fontWeight: FontWeight.w800,
-              fontSize: 14,
-            ),
-          ),
-          OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-              foregroundColor: isDark ? Colors.white : const Color(0xFF0F172A),
-              side: BorderSide(
-                color: isDark ? Colors.white38 : const Color(0xFFCBD5E1),
-              ),
-            ),
-            onPressed: () => controller.viewportStore.reset3DCamera(),
-            icon: const Icon(Icons.center_focus_strong, size: 17),
-            label: const Text('Сбросить ракурс'),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 }

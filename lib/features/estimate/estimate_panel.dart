@@ -229,6 +229,23 @@ class EstimateFlyoutPanel extends StatelessWidget {
                       'Электрика (роз/выкл/свет):',
                       '${report.socketsCount}/${report.switchesCount}/${report.lightsCount}',
                     ),
+                    if (report.electricalPro != null &&
+                        report.electricalPro!.totalCableM > 0.01)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 14, top: 2, bottom: 4),
+                        child: Text(
+                          'ВВГнг-LS 3×1.5: ${report.electricalPro!.cable3x15M.toStringAsFixed(1)} м • '
+                          '3×2.5: ${report.electricalPro!.cable3x25M.toStringAsFixed(1)} м • '
+                          '3×6: ${report.electricalPro!.cable3x6M.toStringAsFixed(1)} м\n'
+                          'Штробы: ${report.electricalPro!.chasingMeters.toStringAsFixed(1)} м.п. • '
+                          'Подрозетники: ${report.electricalPro!.backboxes.totalBackboxes} шт. • '
+                          'Щит DIN: ${report.electricalPro!.dinPanel.enclosureModules} мод. (${report.electricalPro!.dinPanel.usedModules} зан.)',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            color: isDark ? Colors.white60 : Colors.black54,
+                          ),
+                        ),
+                      ),
                   ],
                   if (report.demolition.hasDemolition) ...[
                     const SizedBox(height: 8),
@@ -481,6 +498,31 @@ Future<void> showEstimateSpecificationModal(
                     l.name,
                     '${l.totalAreaSqM.toStringAsFixed(2)} м² (${l.totalVolumeCuM.toStringAsFixed(3)} м³)',
                   ),
+                ),
+              ],
+              if (report.electricalPro != null &&
+                  report.electricalPro!.totalCableM > 0.01) ...[
+                const SizedBox(height: 12),
+                Text(
+                  'Электрика PRO (кабель, штробы, щит DIN)',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13.5,
+                    color: isDarkTheme ? Colors.white : const Color(0xFF0F172A),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                _modalLine(
+                  'ВВГнг-LS 3×1.5 / 3×2.5 / 3×6 (+15%):',
+                  '${report.electricalPro!.cable3x15M.toStringAsFixed(1)} / ${report.electricalPro!.cable3x25M.toStringAsFixed(1)} / ${report.electricalPro!.cable3x6M.toStringAsFixed(1)} м',
+                ),
+                _modalLine(
+                  'Штробление / Подрозетники:',
+                  '${report.electricalPro!.chasingMeters.toStringAsFixed(1)} м.п. / ${report.electricalPro!.backboxes.totalBackboxes} шт.',
+                ),
+                _modalLine(
+                  'Щит DIN (${report.electricalPro!.dinPanel.enclosureModules} мод.):',
+                  'Занято ${report.electricalPro!.dinPanel.usedModules}, резерв ${report.electricalPro!.dinPanel.reserveModules} мод.',
                 ),
               ],
               if (report.bomLines.isNotEmpty) ...[

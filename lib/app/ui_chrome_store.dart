@@ -23,11 +23,20 @@ typedef ElectricalPreset = ({
   double defaultHeightMm,
 });
 
+typedef EngineeringPreset = ({
+  EngineeringSystem system,
+  EngineeringKind kind,
+  String name,
+  double diameterMm,
+  double powerWatts,
+});
+
 class UiChromeStore extends ChangeNotifier {
   bool isLoading = true;
   EditorTool selectedTool = EditorTool.drawWall;
   double currentThicknessCm = 15.0;
   bool is3DMode = false;
+  bool useWebGl3D = false;
   WallViewMode3D wallViewMode3D = WallViewMode3D.cutawaySims;
   bool showGrid = true;
   bool isDarkTheme = true;
@@ -54,6 +63,7 @@ class UiChromeStore extends ChangeNotifier {
   DoorPreset? pendingDoorPreset;
   bool isCustomDoorSelected = false;
   ElectricalPreset? pendingElectricalPreset;
+  EngineeringPreset? pendingEngineeringPreset;
 
   ValueNotifier<bool>? _externalThemeNotifier;
   bool _syncingTheme = false;
@@ -134,6 +144,13 @@ class UiChromeStore extends ChangeNotifier {
   void setWallViewMode3D(WallViewMode3D mode) {
     if (wallViewMode3D == mode) return;
     wallViewMode3D = mode;
+    _version++;
+    notifyListeners();
+  }
+
+  void setUseWebGl3D(bool value) {
+    if (useWebGl3D == value) return;
+    useWebGl3D = value;
     _version++;
     notifyListeners();
   }
@@ -343,6 +360,14 @@ class UiChromeStore extends ChangeNotifier {
 
   void setPendingElectricalPreset(ElectricalPreset? preset) {
     pendingElectricalPreset = preset;
+    if (preset != null) pendingEngineeringPreset = null;
+    _version++;
+    notifyListeners();
+  }
+
+  void setPendingEngineeringPreset(EngineeringPreset? preset) {
+    pendingEngineeringPreset = preset;
+    if (preset != null) pendingElectricalPreset = null;
     _version++;
     notifyListeners();
   }

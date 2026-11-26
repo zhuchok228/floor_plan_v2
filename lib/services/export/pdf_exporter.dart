@@ -18,6 +18,7 @@ import '../../domain/models/project_document.dart';
 import '../../domain/models/room_zone.dart';
 import '../../domain/models/tile_layout_config.dart';
 import '../assets/catalog_metadata.dart';
+import '../../features/electrical_pro/electrical_pro_calculator.dart';
 import '../../features/estimate/estimate_calculator.dart';
 import '../../features/tile_studio/tile_calculator.dart';
 import '../../features/tile_studio/tile_elevation_builder.dart';
@@ -213,8 +214,15 @@ abstract final class PdfExporter {
         ? ((doc.zones.length - maxZonesOnPlanSheet) / maxZonesPerAnnexSheet).ceil()
         : 0;
 
-    // Pages 1..4 + Page 5 (Floor overview) + Annexes + tileSheets + Page Final (Estimate)
-    final totalSheets = 6 + extraExplPages + extraFloorPages + tileSheets.length;
+    final bool hasEngineeringSheet =
+        doc.engineeringItems.isNotEmpty || doc.heatedFloorZones.isNotEmpty;
+
+    // Pages 1..4 + Page 5 (Floor overview) + Annexes + tileSheets + [Engineering] + Page Final (Estimate)
+    final totalSheets = 6 +
+        extraExplPages +
+        extraFloorPages +
+        tileSheets.length +
+        (hasEngineeringSheet ? 1 : 0);
     int sheetNum = 1;
 
     // ------------------------------------------------------------------
@@ -826,6 +834,28 @@ abstract final class PdfExporter {
                             vertical: 2.5,
                           ),
                         ),
+                      if (estimate.electricalPro != null &&
+                          estimate.electricalPro!.totalCableM > 0.01) ...[
+                        pw.SizedBox(height: 6),
+                        pw.Text(
+                          'Электрика PRO (Трассы и Щит DIN)',
+                          style: pw.TextStyle(
+                            fontWeight: pw.FontWeight.bold,
+                            fontSize: 8.5,
+                          ),
+                        ),
+                        pw.SizedBox(height: 2),
+                        pw.Text(
+                          'ВВГнг-LS 3×1.5: ${estimate.electricalPro!.cable3x15M.toStringAsFixed(1)} м • '
+                          '3×2.5: ${estimate.electricalPro!.cable3x25M.toStringAsFixed(1)} м • '
+                          '3×6: ${estimate.electricalPro!.cable3x6M.toStringAsFixed(1)} м\n'
+                          'Штробление: ${estimate.electricalPro!.chasingMeters.toStringAsFixed(1)} м.п. • '
+                          'Подрозетники: ${estimate.electricalPro!.backboxes.totalBackboxes} шт.\n'
+                          'Щит DIN: ${estimate.electricalPro!.dinPanel.enclosureModules} мод. '
+                          '(занято ${estimate.electricalPro!.dinPanel.usedModules}, резерв ${estimate.electricalPro!.dinPanel.reserveModules})',
+                          style: const pw.TextStyle(fontSize: 7.2),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -1044,6 +1074,128 @@ abstract final class PdfExporter {
           sheetNumber: sheetNum++,
           totalSheets: totalSheets,
           dateStr: dateStr,
+        ),
+      );
+    }
+
+    if (hasEngineeringSheet) {
+      final eng = estimate.engineering;
+      final engRows = <List<String>>[
+        for (final hf in doc.heatedFloorZones)
+          [
+            hf.name,
+            'Тёплый пол',
+            '${hf.netAreaSqM.toStringAsFixed(2)} м²',
+            '${hf.totalWatts.round()} Вт',
+          ],
+        for (final item in doc.engineeringItems)
+          [
+            item.name,
+            item.system.name,
+            item.endPosition != null
+                ? '${item.lengthMeters.toStringAsFixed(2)} м'
+                : 'Ø${item.diameterMm.round()} мм',
+            item.kind == EngineeringKind.pipeDrain50
+                ? '${item.slopeCmPerM.toStringAsFixed(1)} см/м'
+                : (item.powerWatts > 0 ? '${item.powerWatts.round()} Вт' : '—'),
+          ],
+      ];
+
+      pdf.addPage(
+        pw.Page(
+          pageFormat: PdfPageFormat.a4.landscape,
+          margin: const pw.EdgeInsets.fromLTRB(
+            20 * PdfPageFormat.mm,
+            6 * PdfPageFormat.mm,
+            6 * PdfPageFormat.mm,
+            6 * PdfPageFormat.mm,
+          ),
+          build: (ctx) {
+            final regFont = resolvedFonts.regular.getFont(ctx);
+            final boldFont = resolvedFonts.bold.getFont(ctx);
+            const double drawW = 485.0;
+            const double drawH = 420.0;
+            final scaleFit = _computeArchitecturalScale(bounds, drawW, drawH);
+
+            return _buildGostSheetFrame(
+              sheetTitle: 'План инженерных сетей (ВК, Тёплый пол, ОВиК)',
+              objectName: projectName,
+              stage: stage,
+              scaleLabel: scaleFit.label,
+              sheetNumber: sheetNum++,
+              totalSheets: totalSheets,
+              dateStr: dateStr,
+              content: pw.Row(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Container(
+                    width: drawW,
+                    height: drawH,
+                    decoration: pw.BoxDecoration(
+                      border: pw.Border.all(color: PdfColors.grey400, width: 0.6),
+                    ),
+                    child: pw.CustomPaint(
+                      size: const PdfPoint(drawW, drawH),
+                      painter: (canvas, size) {
+                        _paintPlanVector(
+                          canvas,
+                          size,
+                          doc: doc,
+                          wallGeos: wallGeos,
+                          bounds: bounds,
+                          scaleFit: scaleFit,
+                          regFont: regFont,
+                          boldFont: boldFont,
+                          mode: _PlanSheetMode.engineering,
+                        );
+                      },
+                    ),
+                  ),
+                  pw.SizedBox(width: 10),
+                  pw.Expanded(
+                    child: pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.start,
+                      children: [
+                        pw.Text(
+                          'Инженерные системы',
+                          style: pw.TextStyle(
+                            fontWeight: pw.FontWeight.bold,
+                            fontSize: 9,
+                          ),
+                        ),
+                        pw.SizedBox(height: 4),
+                        if (eng != null)
+                          pw.Text(
+                            'Коллектор выводов: ${eng.manifoldOutletsCount}\n'
+                            'Тёплый пол: ${eng.heatedFloorNetAreaSqM.toStringAsFixed(2)} м² (${eng.heatedFloorTotalWatts.round()} Вт)\n'
+                            'Радиаторы: ${eng.radiatorsCount} шт. (${eng.radiatorsTotalWatts.round()} Вт) • Сплит: ${eng.splitIndoorCount}',
+                            style: const pw.TextStyle(fontSize: 7.5),
+                          ),
+                        pw.SizedBox(height: 6),
+                        if (engRows.isNotEmpty)
+                          pw.TableHelper.fromTextArray(
+                            headers: const ['Узел / Контур', 'Система', 'Параметр', 'Нагр./Уклон'],
+                            data: engRows.take(20).toList(),
+                            headerStyle: pw.TextStyle(
+                              fontWeight: pw.FontWeight.bold,
+                              fontSize: 7.5,
+                            ),
+                            cellStyle: const pw.TextStyle(fontSize: 7),
+                            headerDecoration: const pw.BoxDecoration(
+                              color: PdfColors.grey200,
+                            ),
+                            cellPadding: const pw.EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 2.5,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
         ),
       );
     }
@@ -1763,8 +1915,7 @@ abstract final class PdfExporter {
 
     // 3. Openings (Doors + Swing arcs, Windows)
     for (final op in doc.openings) {
-      final hostWall =
-          op.hostWallId != null ? doc.wallById(op.hostWallId!) : null;
+      final hostWall = doc.resolveOpeningHostWall(op);
       if (mode != _PlanSheetMode.renovation &&
           (!isStatusVisibleInPhase(op.status, doc.renovationPhaseFilter) ||
               (hostWall != null &&
@@ -1932,6 +2083,62 @@ abstract final class PdfExporter {
 
     // 5. Electrical Plan
     if (mode == _PlanSheetMode.electrical) {
+      final proReport = ElectricalProCalculator.calculate(doc);
+      // Orthogonal cable routes
+      for (final route in proReport.routes) {
+        if (route.points.length < 2) continue;
+        canvas
+          ..saveContext()
+          ..setStrokeColor(PdfColor.fromInt(route.colorArgb))
+          ..setLineWidth(0.55)
+          ..setLineDashPattern([3, 2]);
+        for (int k = 0; k < route.points.length; k++) {
+          final p = route.points[k];
+          if (k == 0) {
+            canvas.moveTo(px(p.x), py(p.y));
+          } else {
+            canvas.lineTo(px(p.x), py(p.y));
+          }
+        }
+        canvas
+          ..strokePath()
+          ..restoreContext();
+      }
+      // Dashed curved switch-to-light link arcs
+      for (final sw in doc.electricalItems) {
+        if (sw.type != ElectricalType.switchItem) continue;
+        final lights =
+            ElectricalProCalculator.resolveLinkedLightsForSwitch(doc, sw);
+        for (final lt in lights) {
+          final ax = px(sw.position.x), ay = py(sw.position.y);
+          final bx = px(lt.position.x), by = py(lt.position.y);
+          final dx = bx - ax, dy = by - ay;
+          final dist = math.sqrt(dx * dx + dy * dy);
+          if (dist < 1.0) continue;
+          final nx = -dy / dist, ny = dx / dist;
+          final cx = (ax + bx) * 0.5 + nx * math.min(28.0, dist * 0.25);
+          final cy = (ay + by) * 0.5 + ny * math.min(28.0, dist * 0.25);
+          canvas
+            ..saveContext()
+            ..setStrokeColor(const PdfColor.fromInt(0xFF10B981))
+            ..setLineWidth(0.7)
+            ..setLineDashPattern([2.5, 2]);
+          for (int s = 0; s <= 12; s++) {
+            final t = s / 12.0;
+            final mt = 1.0 - t;
+            final qx = mt * mt * ax + 2 * mt * t * cx + t * t * bx;
+            final qy = mt * mt * ay + 2 * mt * t * cy + t * t * by;
+            if (s == 0) {
+              canvas.moveTo(qx, qy);
+            } else {
+              canvas.lineTo(qx, qy);
+            }
+          }
+          canvas
+            ..strokePath()
+            ..restoreContext();
+        }
+      }
       for (final item in doc.electricalItems) {
         final col = switch (item.type) {
           ElectricalType.socket => const PdfColor.fromInt(0xFF0284C7),
@@ -1995,6 +2202,58 @@ abstract final class PdfExporter {
         canvas
           ..setFillColor(col)
           ..drawString(boldFont, 5.5, lbl, cx - 10, cy + 6);
+      }
+    }
+
+    // 5b. Engineering Systems (VK, Heated Floor, HVAC)
+    if (mode == _PlanSheetMode.engineering) {
+      for (final hf in doc.heatedFloorZones) {
+        if (hf.polygon.length < 3) continue;
+        canvas
+          ..saveContext()
+          ..setFillColor(_blendWithWhite(0xFFF97316, 0.25))
+          ..setStrokeColor(const PdfColor.fromInt(0xFFEA580C))
+          ..setLineWidth(0.8)
+          ..setLineDashPattern([3, 2]);
+        for (int k = 0; k < hf.polygon.length; k++) {
+          final p = hf.polygon[k];
+          if (k == 0) {
+            canvas.moveTo(px(p.x), py(p.y));
+          } else {
+            canvas.lineTo(px(p.x), py(p.y));
+          }
+        }
+        canvas
+          ..closePath()
+          ..fillAndStrokePath()
+          ..restoreContext();
+      }
+      for (final item in doc.engineeringItems) {
+        if (!isStatusVisibleInPhase(item.status, doc.renovationPhaseFilter)) {
+          continue;
+        }
+        final col = switch (item.system) {
+          EngineeringSystem.plumbing => const PdfColor.fromInt(0xFF0284C7),
+          EngineeringSystem.heatedFloor => const PdfColor.fromInt(0xFFEA580C),
+          EngineeringSystem.hvac => const PdfColor.fromInt(0xFF7C3AED),
+        };
+        if (item.endPosition != null) {
+          canvas
+            ..saveContext()
+            ..setStrokeColor(col)
+            ..setLineWidth(1.1)
+            ..moveTo(px(item.position.x), py(item.position.y))
+            ..lineTo(px(item.endPosition!.x), py(item.endPosition!.y))
+            ..strokePath()
+            ..restoreContext();
+        } else {
+          canvas
+            ..setFillColor(PdfColors.white)
+            ..setStrokeColor(col)
+            ..setLineWidth(0.9)
+            ..drawEllipse(px(item.position.x), py(item.position.y), 4.0, 4.0)
+            ..fillAndStrokePath();
+        }
       }
     }
 
@@ -2304,4 +2563,5 @@ enum _PlanSheetMode {
   furniture,
   electrical,
   floors,
+  engineering,
 }

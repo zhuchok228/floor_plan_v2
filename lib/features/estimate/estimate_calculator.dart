@@ -7,6 +7,8 @@ import '../../domain/models/project_document.dart';
 import '../../domain/models/wall.dart';
 import '../../domain/models/wall_layer.dart';
 import '../../domain/models/wall_opening.dart';
+import '../electrical_pro/electrical_pro_calculator.dart';
+import '../engineering/engineering_calculator.dart';
 import '../tile_studio/tile_elevation_builder.dart';
 
 class WallLayerEstimate {
@@ -131,6 +133,8 @@ class EstimateReport {
   final CeilingSkirtingEstimate ceilingSkirting;
   final List<BomMaterialLine> bomLines;
   final Map<BudgetTier, BudgetScenarioSummary> budgetScenarios;
+  final ElectricalProReport? electricalPro;
+  final EngineeringReport? engineering;
 
   const EstimateReport({
     required this.netFloorAreaSqM,
@@ -158,6 +162,8 @@ class EstimateReport {
     this.ceilingSkirting = const CeilingSkirtingEstimate(),
     this.bomLines = const [],
     this.budgetScenarios = const {},
+    this.electricalPro,
+    this.engineering,
   });
 }
 
@@ -404,6 +410,9 @@ abstract final class EstimateCalculator {
       skirtingEndCaps: doorsCount * 2,
     );
 
+    final electricalProReport = ElectricalProCalculator.calculate(doc);
+    final engineeringReport = EngineeringCalculator.calculateReport(doc);
+
     final layerList = layerMap.values.toList();
     final bomLines = _buildBomLines(
       doc: doc,
@@ -413,6 +422,8 @@ abstract final class EstimateCalculator {
       netFloorArea: netFloorArea,
       ceilingSkirting: ceilingSkirting,
       demolition: demolitionEstimate,
+      electricalPro: electricalProReport,
+      engineering: engineeringReport,
     );
 
     final budgetScenarios = _buildBudgetScenarios(
@@ -453,6 +464,8 @@ abstract final class EstimateCalculator {
       ceilingSkirting: ceilingSkirting,
       bomLines: bomLines,
       budgetScenarios: budgetScenarios,
+      electricalPro: electricalProReport,
+      engineering: engineeringReport,
     );
   }
 
@@ -472,6 +485,8 @@ abstract final class EstimateCalculator {
     required double netFloorArea,
     required CeilingSkirtingEstimate ceilingSkirting,
     required DemolitionEstimate demolition,
+    required ElectricalProReport electricalPro,
+    required EngineeringReport engineering,
   }) {
     final bom = <BomMaterialLine>[];
 
@@ -672,6 +687,146 @@ abstract final class EstimateCalculator {
           unit: 'меш.',
           note:
               '~${demolition.debrisWeightKg.toStringAsFixed(0)} кг (${demolition.containersCount} конт. 8 м³)',
+        ),
+      );
+    }
+
+    if (electricalPro.totalCableM > 0.01) {
+      if (electricalPro.cable3x15M > 0.01) {
+        bom.add(
+          BomMaterialLine(
+            category: 'Электрика PRO',
+            name: 'Кабель ВВГнг-LS 3×1.5 (+15% запас)',
+            quantity: electricalPro.cable3x15M,
+            unit: 'м',
+            note: 'Освещение и выключатели',
+          ),
+        );
+      }
+      if (electricalPro.cable3x25M > 0.01) {
+        bom.add(
+          BomMaterialLine(
+            category: 'Электрика PRO',
+            name: 'Кабель ВВГнг-LS 3×2.5 (+15% запас)',
+            quantity: electricalPro.cable3x25M,
+            unit: 'м',
+            note: 'Розеточные группы',
+          ),
+        );
+      }
+      if (electricalPro.cable3x6M > 0.01) {
+        bom.add(
+          BomMaterialLine(
+            category: 'Электрика PRO',
+            name: 'Кабель ВВГнг-LS 3×6 (+15% запас)',
+            quantity: electricalPro.cable3x6M,
+            unit: 'м',
+            note: 'Силовая линия 32А',
+          ),
+        );
+      }
+      if (electricalPro.chasingMeters > 0.01) {
+        bom.add(
+          BomMaterialLine(
+            category: 'Электрика PRO',
+            name: 'Штробление стен под кабель',
+            quantity: electricalPro.chasingMeters,
+            unit: 'м.п.',
+          ),
+        );
+      }
+      if (electricalPro.backboxes.totalBackboxes > 0) {
+        final bb = electricalPro.backboxes;
+        bom.add(
+          BomMaterialLine(
+            category: 'Электрика PRO',
+            name: 'Подрозетники и рамки (1–5 постов)',
+            quantity: bb.totalBackboxes.toDouble(),
+            unit: 'шт.',
+            note:
+                'Рамки: 1п:${bb.frames1Gang}, 2п:${bb.frames2Gang}, 3п:${bb.frames3Gang}, 4п:${bb.frames4Gang}, 5п:${bb.frames5Gang}',
+          ),
+        );
+      }
+      if (electricalPro.dinPanel.usedModules > 0) {
+        bom.add(
+          BomMaterialLine(
+            category: 'Электрика PRO',
+            name: 'Щит распределительный DIN (${electricalPro.dinPanel.enclosureModules} мод.)',
+            quantity: 1.0,
+            unit: 'компл.',
+            note:
+                'Занято ${electricalPro.dinPanel.usedModules} из ${electricalPro.dinPanel.enclosureModules} мод.',
+          ),
+        );
+      }
+    }
+
+    if (engineering.manifoldOutletsCount > 0) {
+      bom.add(
+        BomMaterialLine(
+          category: 'Инженерка (ВК)',
+          name: 'Коллекторный узел ХВС/ГВС',
+          quantity: engineering.manifoldOutletsCount.toDouble(),
+          unit: 'выв.',
+        ),
+      );
+    }
+    if (engineering.coldPipeMeters + engineering.hotPipeMeters > 0.01) {
+      bom.add(
+        BomMaterialLine(
+          category: 'Инженерка (ВК)',
+          name: 'Трубы водоснабжения (ХВС+ГВС)',
+          quantity: double.parse(
+            (engineering.coldPipeMeters + engineering.hotPipeMeters)
+                .toStringAsFixed(2),
+          ),
+          unit: 'м',
+        ),
+      );
+    }
+    if (engineering.drain50Meters > 0.01) {
+      bom.add(
+        BomMaterialLine(
+          category: 'Инженерка (ВК)',
+          name: 'Канализация труба Ø50',
+          quantity: engineering.drain50Meters,
+          unit: 'м',
+        ),
+      );
+    }
+    if (engineering.heatedFloorNetAreaSqM > 0.01) {
+      bom.add(
+        BomMaterialLine(
+          category: 'Тёплый пол',
+          name: 'Нагревательный мат (~150 Вт/м²)',
+          quantity: engineering.heatedFloorNetAreaSqM,
+          unit: 'м²',
+          note:
+              '${engineering.heatedFloorTotalWatts.round()} Вт, терморег.: ${engineering.thermostatsCount} шт.',
+        ),
+      );
+    }
+    if (engineering.radiatorsCount > 0) {
+      bom.add(
+        BomMaterialLine(
+          category: 'ОВиК',
+          name: 'Радиаторы отопления',
+          quantity: engineering.radiatorsCount.toDouble(),
+          unit: 'шт.',
+          note: '${engineering.radiatorsTotalWatts.round()} Вт суммарно',
+        ),
+      );
+    }
+    if (engineering.splitIndoorCount > 0) {
+      bom.add(
+        BomMaterialLine(
+          category: 'ОВиК',
+          name: 'Сплит-системы (внутр. блоки)',
+          quantity: engineering.splitIndoorCount.toDouble(),
+          unit: 'шт.',
+          note:
+              'Наруж.: ${engineering.splitOutdoorCount}, трасса/дренаж: ${engineering.acDrainMeters.toStringAsFixed(1)} м',
         ),
       );
     }

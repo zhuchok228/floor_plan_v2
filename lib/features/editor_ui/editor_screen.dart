@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HardwareKeyboard;
 
@@ -10,6 +9,7 @@ import '../../app/selection_store.dart';
 import '../../app/shortcut_router.dart';
 import '../../core/geometry/vec2.dart';
 import '../../core/units/unit_formatter.dart';
+import '../../domain/commands/document_commands.dart';
 import '../../domain/commands/object_commands.dart';
 import '../../domain/commands/wall_commands.dart';
 import '../../domain/commands/zone_commands.dart';
@@ -19,13 +19,15 @@ import '../../domain/models/tile_layout_config.dart';
 import '../../domain/models/wall.dart';
 import '../../engine/cad_2d/cad_2d_canvas.dart';
 import '../../engine/render_3d/camera_3d.dart';
-import '../../engine/render_3d/isometric_3d_painter.dart';
+import '../../engine/render_3d/compass_widget.dart';
 import '../../engine/render_3d/scene_3d_hit_tester.dart';
+import '../../engine/render_3d/scene_3d_viewport.dart';
 import '../../engine/render_3d/scene_builder_3d.dart';
 import '../../engine/render_3d/view_cube_3d.dart';
 import '../../platform/platform_adapter.dart';
 import '../../services/export/csv_exporter.dart';
 import '../../services/export/dxf_exporter.dart';
+import '../../services/export/html_viewer_exporter.dart';
 import '../../services/export/pdf_exporter.dart';
 import '../../services/export/svg_exporter.dart';
 import '../estimate/estimate_panel.dart';
@@ -72,10 +74,7 @@ class _FloorPlanEditorState extends State<FloorPlanEditor>
   late final Scene3DCache _scene3DCache;
   late final ShortcutRouter _shortcutRouter;
 
-  bool _isMiddleMousePanning = false;
-  Offset? _lastMiddleMousePos;
-  Offset? _last3DPointerPos;
-  double _baseScale = 1.0;
+  final GlobalKey _scene3DRepaintKey = GlobalKey();
 
   @override
   void initState() {
@@ -158,16 +157,25 @@ class _FloorPlanEditorState extends State<FloorPlanEditor>
   void _onTap3DCanvas(Offset screenTapPos) {
     if (!_controller.uiStore.is3DMode) return;
     final doc = _controller.docStore.document;
-    final size = _controller.viewportStore.viewportSize;
+    final vp = _controller.viewportStore;
+    final size = vp.viewportSize;
+    final effectiveSize = size.width > 0 ? size : const Size(1280, 720);
     final pivot = Camera3D.computeScenePivot(doc);
-    final camera = Camera3D.fromViewport(
-      size: size.width > 0 ? size : const Size(1280, 720),
-      yaw: _controller.viewportStore.cameraYaw,
-      pitch: _controller.viewportStore.cameraPitch,
-      zoom: _controller.viewportStore.cameraZoom3D,
-      pan: _controller.viewportStore.cameraPan3D,
-      pivot: pivot,
-    );
+    final camera = vp.cameraMode3D == CameraMode3D.walkthrough
+        ? Camera3D.walkthrough(
+            size: effectiveSize,
+            eyePosCm: vp.walkthroughEyeCm,
+            yaw: vp.walkthroughYaw,
+            pitch: vp.walkthroughPitch,
+          )
+        : Camera3D.fromViewport(
+            size: effectiveSize,
+            yaw: vp.cameraYaw,
+            pitch: vp.cameraPitch,
+            zoom: vp.cameraZoom3D,
+            pan: vp.cameraPan3D,
+            pivot: pivot,
+          );
 
     final hit = Scene3DHitTester.hitTest(
       screenTapPos,
@@ -231,7 +239,17 @@ class _FloorPlanEditorState extends State<FloorPlanEditor>
             SelectionEntityType.electrical,
             item.id,
           );
-          showElectricalItemConfigDialog(context, _controller, item);
+          if (item.type == ElectricalType.switchItem) {
+            _controller.toggle3DLightForSwitch(item);
+            if (mounted) {
+              showFloatingSnackBar(
+                context,
+                'Переключён свет: ${item.name}',
+              );
+            }
+          } else {
+            showElectricalItemConfigDialog(context, _controller, item);
+          }
         }
         break;
       case HitEntity3DType.zone:
@@ -313,6 +331,40 @@ class _FloorPlanEditorState extends State<FloorPlanEditor>
     }
   }
 
+  Future<void> _exportHtmlViewer() async {
+    final html = HtmlViewerExporter.exportHtml(_controller.docStore.document);
+    final status = await PlatformAdapter.openOrDownloadHtml(
+      'floor_plan_viewer.html',
+      html,
+    );
+    if (status != null && mounted) {
+      showFloatingSnackBar(context, status);
+    }
+  }
+
+  Future<void> _capture3DPng2x() async {
+    if (!_controller.uiStore.is3DMode) return;
+    final bytes = await Scene3DViewport.capturePng2x(_scene3DRepaintKey);
+    if (bytes == null || bytes.isEmpty) {
+      if (mounted) {
+        showFloatingSnackBar(
+          context,
+          'Снимок 2× PNG недоступен в текущем 3D режиме',
+          isError: true,
+        );
+      }
+      return;
+    }
+    final status = await PlatformAdapter.downloadBytes(
+      bytes,
+      'floor_plan_3d_2x.png',
+      'image/png',
+    );
+    if (status != null && mounted) {
+      showFloatingSnackBar(context, status);
+    }
+  }
+
   void _openCommandPalette() {
     if (!mounted) return;
     showCommandPaletteDialog(
@@ -324,6 +376,8 @@ class _FloorPlanEditorState extends State<FloorPlanEditor>
       onExportDxf: _exportDxf,
       onExportSvg: _exportSvg,
       onExportCsv: _exportCsv,
+      onExportHtml: _exportHtmlViewer,
+      onCapturePng2x: _capture3DPng2x,
     );
   }
 
@@ -757,99 +811,12 @@ class _FloorPlanEditorState extends State<FloorPlanEditor>
                             onShowMessage: (msg) =>
                                 showFloatingSnackBar(context, msg),
                           )
-                        : Listener(
-                            onPointerDown: (event) {
-                              FocusManager.instance.primaryFocus?.unfocus();
-                              _controller.uiStore.closeAllFlyouts();
-                              if (event.buttons == kMiddleMouseButton) {
-                                _isMiddleMousePanning = true;
-                                _lastMiddleMousePos = event.localPosition;
-                              }
-                            },
-                            onPointerMove: (event) {
-                              if (_isMiddleMousePanning ||
-                                  event.buttons == kMiddleMouseButton) {
-                                final prev =
-                                    _lastMiddleMousePos ?? event.localPosition;
-                                final delta = event.localPosition - prev;
-                                _lastMiddleMousePos = event.localPosition;
-                                _controller.viewportStore
-                                    .orbit3DBy(delta, pan: true);
-                              }
-                            },
-                            onPointerUp: (_) {
-                              _isMiddleMousePanning = false;
-                              _lastMiddleMousePos = null;
-                            },
-                            onPointerCancel: (_) {
-                              _isMiddleMousePanning = false;
-                              _lastMiddleMousePos = null;
-                            },
-                            onPointerSignal: (event) {
-                              if (event is PointerScrollEvent) {
-                                _controller.viewportStore.zoom3DByFactor(
-                                  event.scrollDelta.dy < 0 ? 1.12 : 0.89,
-                                );
-                              }
-                            },
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTapUp: (details) =>
-                                  _onTap3DCanvas(details.localPosition),
-                              onScaleStart: (details) {
-                                if (_isMiddleMousePanning) return;
-                                _last3DPointerPos = details.localFocalPoint;
-                                _baseScale =
-                                    _controller.viewportStore.cameraZoom3D;
-                              },
-                              onScaleUpdate: (details) {
-                                if (_isMiddleMousePanning) return;
-                                if (details.pointerCount >= 2) {
-                                  _controller.viewportStore
-                                      .set3DZoom(_baseScale * details.scale);
-                                } else if (_last3DPointerPos != null) {
-                                  final delta =
-                                      details.localFocalPoint - _last3DPointerPos!;
-                                  _last3DPointerPos = details.localFocalPoint;
-                                  _controller.viewportStore.orbit3DBy(
-                                    delta,
-                                    pan: HardwareKeyboard.instance.isShiftPressed,
-                                  );
-                                }
-                              },
-                              onScaleEnd: (_) => _last3DPointerPos = null,
-                              child: RepaintBoundary(
-                                child: SizedBox.expand(
-                                  child: CustomPaint(
-                                    painter: Isometric3DPlanPainter(
-                                      docStore: _controller.docStore,
-                                      viewportStore: _controller.viewportStore,
-                                      selectionStore:
-                                          _controller.selectionStore,
-                                      uiStore: _controller.uiStore,
-                                      wallRiseAnimation: _wallRiseAnimation,
-                                      sceneCache: _scene3DCache,
-                                      resolveImage: (id) =>
-                                          _controller.assetCatalog
-                                              .getFullResIfLoaded(id) ??
-                                          _controller.assetCatalog
-                                              .getThumbnailIfLoaded(id),
-                                      resolveMesh: _controller
-                                          .meshLoader.getMeshIfLoaded,
-                                      repaintListenable: Listenable.merge([
-                                        _controller.docStore,
-                                        _controller.viewportStore,
-                                        _controller.selectionStore,
-                                        _controller.uiStore,
-                                        _controller.assetCatalog,
-                                        _controller.meshLoader,
-                                        _wallRiseAnimation,
-                                      ]),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
+                        : Scene3DViewport(
+                            controller: _controller,
+                            wallRiseAnimation: _wallRiseAnimation,
+                            sceneCache: _scene3DCache,
+                            repaintKey: _scene3DRepaintKey,
+                            onTapCanvas: _onTap3DCanvas,
                           ),
                   ),
 
@@ -928,7 +895,13 @@ class _FloorPlanEditorState extends State<FloorPlanEditor>
                       child: SafeArea(
                         child: Container(
                           width: 290,
-                          margin: const EdgeInsets.only(right: 60, top: 56),
+                          constraints: BoxConstraints(
+                            maxHeight: math.max(
+                              220.0,
+                              constraints.maxHeight - 110.0,
+                            ),
+                          ),
+                          margin: const EdgeInsets.only(right: 60, top: 50),
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
                             color: isDark
@@ -952,7 +925,9 @@ class _FloorPlanEditorState extends State<FloorPlanEditor>
                           ),
                           child: Material(
                             type: MaterialType.transparency,
-                            child: FilterFlyout(controller: _controller),
+                            child: SingleChildScrollView(
+                              child: FilterFlyout(controller: _controller),
+                            ),
                           ),
                         ),
                       ),
@@ -1263,7 +1238,34 @@ class _FloorPlanEditorState extends State<FloorPlanEditor>
                     ),
                   ),
 
-                  BottomDock(controller: _controller),
+                  if (is3DMode)
+                    Align(
+                      alignment: Alignment.topRight,
+                      child: SafeArea(
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 66, right: 14),
+                          child: ListenableBuilder(
+                            listenable: _controller.docStore,
+                            builder: (_, _) => CompassWidget(
+                              northAngleDeg:
+                                  _controller.docStore.document.northAngleDeg,
+                              isDarkTheme: isDark,
+                              onAngleChanged: (deg) => _controller.docStore.execute(
+                                UpdateSunSettingsCommand(
+                                  northAngleDeg: deg,
+                                  mergeKey: 'north_angle',
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+
+                  BottomDock(
+                    controller: _controller,
+                    onCapturePng2x: _capture3DPng2x,
+                  ),
 
                   Align(
                     alignment: Alignment.bottomLeft,

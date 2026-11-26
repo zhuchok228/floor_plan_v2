@@ -119,48 +119,47 @@ class FilterFlyout extends StatelessWidget {
             ),
             if (layers.showElectricalLayer)
               Padding(
-                padding: const EdgeInsets.only(left: 28, bottom: 4),
+                padding: const EdgeInsets.only(left: 24, bottom: 2),
                 child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    CheckboxListTile(
-                      dense: true,
-                      visualDensity: VisualDensity.compact,
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text(
-                        'Подписи групп электрики',
-                        style: TextStyle(fontSize: 11),
-                      ),
+                    _buildCompactSubToggle(
+                      label: 'Подписи групп электрики',
                       value: layers.showElectricalLabels,
                       onChanged: (v) {
-                        layers.showElectricalLabels = v ?? true;
+                        layers.showElectricalLabels = v;
                         controller.docStore.mutateAndBump();
                       },
                     ),
-                    CheckboxListTile(
-                      dense: true,
-                      visualDensity: VisualDensity.compact,
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text(
-                        'Размеры розеток/выключателей от стен',
-                        style: TextStyle(fontSize: 11),
-                      ),
+                    _buildCompactSubToggle(
+                      label: 'Размеры розеток/выключателей от стен',
                       value: layers.showSocketDimensions,
                       onChanged: (v) {
-                        layers.showSocketDimensions = v ?? true;
+                        layers.showSocketDimensions = v;
                         controller.docStore.mutateAndBump();
                       },
                     ),
-                    CheckboxListTile(
-                      dense: true,
-                      visualDensity: VisualDensity.compact,
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text(
-                        'Размеры светильников до стен',
-                        style: TextStyle(fontSize: 11),
-                      ),
+                    _buildCompactSubToggle(
+                      label: 'Размеры светильников до стен',
                       value: layers.showLightDimensions,
                       onChanged: (v) {
-                        layers.showLightDimensions = v ?? true;
+                        layers.showLightDimensions = v;
+                        controller.docStore.mutateAndBump();
+                      },
+                    ),
+                    _buildCompactSubToggle(
+                      label: 'Штробы и кабель',
+                      value: layers.showCableRouting,
+                      onChanged: (v) {
+                        layers.showCableRouting = v;
+                        controller.docStore.mutateAndBump();
+                      },
+                    ),
+                    _buildCompactSubToggle(
+                      label: 'Связи выключатель ↔ свет',
+                      value: layers.showSwitchLinks,
+                      onChanged: (v) {
+                        layers.showSwitchLinks = v;
                         controller.docStore.mutateAndBump();
                       },
                     ),
@@ -188,6 +187,40 @@ class FilterFlyout extends StatelessWidget {
               value: layers.showZonesLayer,
               onChanged: (v) {
                 layers.showZonesLayer = v;
+                controller.docStore.mutateAndBump();
+              },
+            ),
+            _buildLayerToggleItem(
+              isDark: isDark,
+              icon: Icons.plumbing_rounded,
+              color: const Color(0xFF0EA5E9),
+              label: 'ВК (Водоснабжение / Канализация)',
+              value: layers.showPlumbingLayer,
+              onChanged: (v) {
+                layers.showPlumbingLayer = v;
+                controller.docStore.mutateAndBump();
+              },
+            ),
+            _buildLayerToggleItem(
+              isDark: isDark,
+              icon: Icons.waves_rounded,
+              color: const Color(0xFFEA580C),
+              label: 'Тёплый пол',
+              count: doc.heatedFloorZones.length,
+              value: layers.showHeatedFloorLayer,
+              onChanged: (v) {
+                layers.showHeatedFloorLayer = v;
+                controller.docStore.mutateAndBump();
+              },
+            ),
+            _buildLayerToggleItem(
+              isDark: isDark,
+              icon: Icons.ac_unit_rounded,
+              color: const Color(0xFF8B5CF6),
+              label: 'ОВиК (Радиаторы / Сплит)',
+              value: layers.showHvacLayer,
+              onChanged: (v) {
+                layers.showHvacLayer = v;
                 controller.docStore.mutateAndBump();
               },
             ),
@@ -254,6 +287,43 @@ class FilterFlyout extends StatelessWidget {
     );
   }
 
+  Widget _buildCompactSubToggle({
+    required String label,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+  }) {
+    return InkWell(
+      onTap: () => onChanged(!value),
+      borderRadius: BorderRadius.circular(6),
+      child: SizedBox(
+        height: 24,
+        child: Row(
+          children: [
+            SizedBox(
+              width: 24,
+              height: 24,
+              child: Checkbox(
+                value: value,
+                onChanged: (v) => onChanged(v ?? false),
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                visualDensity: VisualDensity.compact,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 10.5),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildLayerToggleItem({
     required bool isDark,
     required IconData icon,
@@ -264,12 +334,12 @@ class FilterFlyout extends StatelessWidget {
     required ValueChanged<bool> onChanged,
   }) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2.5),
+      padding: const EdgeInsets.symmetric(vertical: 1.0),
       child: InkWell(
         onTap: () => onChanged(!value),
         borderRadius: BorderRadius.circular(8),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
           child: Row(
             children: [
               Icon(

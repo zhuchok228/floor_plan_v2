@@ -1,12 +1,11 @@
 import 'package:flutter/foundation.dart';
 
-import '../core/geometry/segment_ops.dart';
 import '../core/geometry/validation_service.dart';
 import '../domain/commands/cad_command.dart';
 import '../domain/commands/command_history.dart';
 import '../domain/models/editor_enums.dart';
 import '../domain/models/project_document.dart';
-import '../domain/models/wall.dart';
+import '../features/engineering/engineering_calculator.dart';
 import '../features/estimate/estimate_calculator.dart';
 import '../services/persistence/autosave_service.dart';
 
@@ -164,26 +163,12 @@ class DocumentStore extends ChangeNotifier {
         _cachedValidationPhase == phaseFilter) {
       return _cachedValidationIssues!;
     }
-    final wallById = {for (final w in _document.walls) w.id: w};
     final visibleWalls = _document.walls
         .where((w) => isStatusVisibleInPhase(w.status, phaseFilter))
         .toList();
     final visibleOpenings = _document.openings.where((op) {
       if (!isStatusVisibleInPhase(op.status, phaseFilter)) return false;
-      Wall? host = op.hostWallId != null ? wallById[op.hostWallId!] : null;
-      if (host == null) {
-        for (final w in _document.walls) {
-          final proj = SegmentOps.projectPointOnSegment(
-            op.position,
-            w.start,
-            w.end,
-          );
-          if ((proj - op.position).length <= w.totalEffectiveThicknessCm) {
-            host = w;
-            break;
-          }
-        }
-      }
+      final host = _document.resolveOpeningHostWall(op);
       if (host != null && !isStatusVisibleInPhase(host.status, phaseFilter)) {
         return false;
       }
@@ -193,14 +178,17 @@ class DocumentStore extends ChangeNotifier {
         .where((c) => isStatusVisibleInPhase(c.status, phaseFilter))
         .toList();
 
-    final issues = ValidationService.validate(
-      walls: visibleWalls.map((w) => w.toGeo()).toList(),
-      openings: visibleOpenings.map((o) => o.toGeo()).toList(),
-      objects: _document.objects.map((o) => o.toGeo()).toList(),
-      electrical: _document.electricalItems.map((e) => e.toGeo()).toList(),
-      constructives: visibleConstructives.map((c) => c.toGeo()).toList(),
-      zones: _document.zones.map((z) => z.toSeed()).toList(),
-    );
+    final issues = <ValidationIssue>[
+      ...ValidationService.validate(
+        walls: visibleWalls.map((w) => w.toGeo()).toList(),
+        openings: visibleOpenings.map((o) => o.toGeo()).toList(),
+        objects: _document.objects.map((o) => o.toGeo()).toList(),
+        electrical: _document.electricalItems.map((e) => e.toGeo()).toList(),
+        constructives: visibleConstructives.map((c) => c.toGeo()).toList(),
+        zones: _document.zones.map((z) => z.toSeed()).toList(),
+      ),
+      ...EngineeringCalculator.validateEngineering(_document),
+    ];
     _cachedValidationIssues = issues;
     _cachedValidationRevision = _revision;
     _cachedValidationPhase = phaseFilter;

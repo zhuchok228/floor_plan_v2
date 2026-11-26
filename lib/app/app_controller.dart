@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -10,6 +11,7 @@ import '../core/geometry/segment_ops.dart';
 import '../core/geometry/validation_service.dart';
 import '../core/geometry/vec2.dart';
 import '../core/units/unit_formatter.dart';
+import '../domain/commands/block_commands.dart';
 import '../domain/commands/cad_command.dart';
 import '../domain/commands/constructive_commands.dart';
 import '../domain/commands/document_commands.dart';
@@ -17,12 +19,17 @@ import '../domain/commands/electrical_commands.dart';
 import '../domain/commands/object_commands.dart';
 import '../domain/commands/opening_commands.dart';
 import '../domain/commands/wall_commands.dart';
+import '../domain/models/custom_block.dart';
 import '../domain/models/dimension_line.dart';
 import '../domain/models/editor_enums.dart';
+import '../domain/models/electrical_item.dart';
 import '../domain/models/interior_object.dart';
 import '../domain/models/project_document.dart';
+import '../domain/models/project_snapshot.dart';
 import '../domain/models/underlay_config.dart';
 import '../domain/models/wall.dart';
+import '../features/electrical_pro/electrical_pro_calculator.dart';
+import '../features/estimate/snapshot_comparison.dart';
 import '../platform/platform_adapter.dart';
 import '../services/assets/asset_catalog_service.dart';
 import '../services/assets/mesh_loader_service.dart';
@@ -80,6 +87,181 @@ class AppController {
     preloadAssetsForDocument(docStore.document);
     await syncUnderlayImage();
     uiStore.setLoading(false);
+    unawaited(loadCustomBlocksFromStorage());
+  }
+
+  static const String customBlocksStorageKey = 'floor_plan_custom_blocks_v1';
+
+  Future<void> loadCustomBlocksFromStorage() async {
+    try {
+      final raw = await PlatformAdapter.loadLocalStorage(customBlocksStorageKey);
+      if (raw == null || raw.isEmpty || _disposed) return;
+      final list = jsonDecode(raw);
+      if (list is! List) return;
+      final existingIds =
+          docStore.document.customBlocks.map((b) => b.id).toSet();
+      bool added = false;
+      for (final item in list) {
+        if (item is Map) {
+          final b = CustomBlock.fromJson(Map<String, dynamic>.from(item));
+          if (!existingIds.contains(b.id)) {
+            docStore.document.customBlocks.add(b);
+            existingIds.add(b.id);
+            added = true;
+          }
+        }
+      }
+      if (added && !_disposed) {
+        docStore.mutateAndBump(persistNow: false);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _persistCustomBlocksToStorage() async {
+    try {
+      final encoded = jsonEncode(
+        docStore.document.customBlocks.map((b) => b.toJson()).toList(),
+      );
+      await PlatformAdapter.saveLocalStorage(customBlocksStorageKey, encoded);
+    } catch (_) {}
+  }
+
+  Future<CustomBlock?> saveSelectionAsCustomBlock(String name) async {
+    final doc = docStore.document;
+    final objs = selectionStore.resolveSelectedObjects(doc).toList();
+    final elecs = selectionStore.resolveSelectedElectrical(doc).toList();
+    if (objs.isEmpty && elecs.isEmpty) return null;
+
+    final pts = <Vec2>[
+      for (final o in objs) o.position,
+      for (final e in elecs) e.position,
+    ];
+    final cx = pts.fold<double>(0.0, (s, p) => s + p.x) / pts.length;
+    final cy = pts.fold<double>(0.0, (s, p) => s + p.y) / pts.length;
+    final centroid = Vec2(cx, cy);
+
+    final relObjs = [
+      for (final o in objs)
+        InteriorObject(
+          category: o.category,
+          name: o.name,
+          position: o.position - centroid,
+          widthMeters: o.widthMeters,
+          depthMeters: o.depthMeters,
+          heightMeters: o.heightMeters,
+          rotationDeg: o.rotationDeg,
+          textureId: o.textureId,
+          model3dPath: o.model3dPath,
+          previewImagePath: o.previewImagePath,
+        ),
+    ];
+    final relElecs = [
+      for (final e in elecs)
+        ElectricalItem(
+          sideSign: e.sideSign,
+          circuitGroupId: e.circuitGroupId,
+          name: e.name,
+          type: e.type,
+          subType: e.subType,
+          position: e.position - centroid,
+          heightFromFloorMm: e.heightFromFloorMm,
+          rotationDeg: e.rotationDeg,
+          groupLabel: e.groupLabel,
+          showLabel: e.showLabel,
+        ),
+    ];
+
+    final block = CustomBlock(
+      name: name.trim().isEmpty ? 'Сборка ${doc.customBlocks.length + 1}' : name.trim(),
+      objects: relObjs,
+      electricalItems: relElecs,
+    );
+    docStore.execute(SaveCustomBlockCommand(block));
+    await _persistCustomBlocksToStorage();
+    return block;
+  }
+
+  void insertCustomBlock(CustomBlock block, {Vec2? center}) {
+    final vp = viewportStore;
+    final target = center ??
+        (vp.viewportSize.width > 50
+            ? Vec2(
+                vp
+                    .screenToWorld(
+                      Offset(vp.viewportSize.width / 2, vp.viewportSize.height / 2),
+                    )
+                    .dx,
+                vp
+                    .screenToWorld(
+                      Offset(vp.viewportSize.width / 2, vp.viewportSize.height / 2),
+                    )
+                    .dy,
+              )
+            : const Vec2(300, 250));
+    final cmd = InsertCustomBlockCommand(block: block, targetCenter: target);
+    docStore.execute(cmd);
+    if (cmd.insertedObjectIds.isNotEmpty || cmd.insertedElectricalIds.isNotEmpty) {
+      selectionStore.setMultiSelection(
+        objectIds: cmd.insertedObjectIds.toSet(),
+        electricalIds: cmd.insertedElectricalIds.toSet(),
+      );
+    }
+  }
+
+  ProjectSnapshot saveNamedSnapshot(String name) {
+    final snap = SnapshotMetrics.createSnapshot(
+      docStore.document,
+      name: name.trim().isEmpty
+          ? 'Вариант ${docStore.document.snapshots.length + 1}'
+          : name.trim(),
+    );
+    docStore.execute(SaveProjectSnapshotCommand(snap));
+    return snap;
+  }
+
+  void restoreProjectSnapshot(ProjectSnapshot snap) {
+    final decoded = ProjectSerializer.decodeDocument(jsonEncode(snap.documentJson));
+    docStore.execute(
+      RestoreProjectSnapshotCommand(
+        targetDocument: decoded,
+        snapshotName: snap.name,
+      ),
+    );
+    selectionStore.clearAll();
+    viewportStore.clearPreviews();
+    preloadAssetsForDocument(docStore.document);
+    syncUnderlayImage();
+  }
+
+  void toggle3DLightForSwitch(ElectricalItem sw) {
+    final doc = docStore.document;
+    final allKeys = <String>{
+      for (final e in doc.electricalItems)
+        if (e.type == ElectricalType.light) ...[
+          ElectricalProCalculator.inferCircuitGroupCode(e),
+          e.id,
+        ],
+    };
+    final linkedLights =
+        ElectricalProCalculator.resolveLinkedLightsForSwitch(doc, sw);
+    if (linkedLights.isNotEmpty) {
+      for (final lt in linkedLights) {
+        docStore.execute(
+          ToggleLightGroupCommand(
+            groupKey: lt.id,
+            allGroupKeys: allKeys,
+          ),
+        );
+      }
+      return;
+    }
+    final grp = ElectricalProCalculator.inferCircuitGroupCode(sw);
+    docStore.execute(
+      ToggleLightGroupCommand(
+        groupKey: grp,
+        allGroupKeys: allKeys,
+      ),
+    );
   }
 
   void preloadAssetsForDocument(ProjectDocument doc) {

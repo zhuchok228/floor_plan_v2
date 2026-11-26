@@ -1,10 +1,16 @@
+import 'dart:math' as math;
 import 'package:uuid/uuid.dart';
+import '../../core/geometry/segment_ops.dart';
 import '../../core/geometry/wall_graph.dart';
+import 'camera_bookmark.dart';
 import 'constructive_element.dart';
+import 'custom_block.dart';
 import 'dimension_line.dart';
 import 'editor_enums.dart';
 import 'electrical_item.dart';
+import 'engineering_item.dart';
 import 'interior_object.dart';
+import 'project_snapshot.dart';
 import 'room_zone.dart';
 import 'snap_settings.dart';
 import 'underlay_config.dart';
@@ -24,6 +30,11 @@ class ProjectDocument {
   LayerVisibilitySettings layerSettings;
   UnderlayConfig? underlay;
   RenovationPhaseFilter renovationPhaseFilter;
+  double northAngleDeg;
+  double sunTimeHours;
+  final Set<String> activeLightGroupIds;
+  bool lightGroupFilterActive;
+  String? activeMoodboardId;
 
   final List<Wall> walls;
   final List<RoomZone> zones;
@@ -32,6 +43,11 @@ class ProjectDocument {
   final List<ElectricalItem> electricalItems;
   final List<CustomDimensionLine> customDimensions;
   final List<ConstructiveElement> constructiveElements;
+  final List<CameraBookmark> cameraBookmarks;
+  final List<EngineeringItem> engineeringItems;
+  final List<HeatedFloorZone> heatedFloorZones;
+  final List<CustomBlock> customBlocks;
+  final List<ProjectSnapshot> snapshots;
 
   ProjectDocument({
     this.schemaVersion = currentSchemaVersion,
@@ -43,6 +59,11 @@ class ProjectDocument {
     LayerVisibilitySettings? layerSettings,
     this.underlay,
     this.renovationPhaseFilter = RenovationPhaseFilter.all,
+    this.northAngleDeg = 0.0,
+    double sunTimeHours = 14.0,
+    Set<String>? activeLightGroupIds,
+    this.lightGroupFilterActive = false,
+    this.activeMoodboardId,
     List<Wall>? walls,
     List<RoomZone>? zones,
     List<WallOpening>? openings,
@@ -50,25 +71,62 @@ class ProjectDocument {
     List<ElectricalItem>? electricalItems,
     List<CustomDimensionLine>? customDimensions,
     List<ConstructiveElement>? constructiveElements,
+    List<CameraBookmark>? cameraBookmarks,
+    List<EngineeringItem>? engineeringItems,
+    List<HeatedFloorZone>? heatedFloorZones,
+    List<CustomBlock>? customBlocks,
+    List<ProjectSnapshot>? snapshots,
   })  : projectId = (projectId != null && projectId.isNotEmpty)
             ? projectId
             : _uuid.v4(),
         modifiedAt = modifiedAt ?? DateTime.now().toUtc(),
         snapSettings = snapSettings ?? CadSnapSettings(),
         layerSettings = layerSettings ?? LayerVisibilitySettings(),
+        sunTimeHours = sunTimeHours.clamp(7.0, 22.0),
+        activeLightGroupIds = activeLightGroupIds ?? <String>{},
         walls = walls ?? [],
         zones = zones ?? [],
         openings = openings ?? [],
         objects = objects ?? [],
         electricalItems = electricalItems ?? [],
         customDimensions = customDimensions ?? [],
-        constructiveElements = constructiveElements ?? [];
+        constructiveElements = constructiveElements ?? [],
+        cameraBookmarks = cameraBookmarks ?? [],
+        engineeringItems = engineeringItems ?? [],
+        heatedFloorZones = heatedFloorZones ?? [],
+        customBlocks = customBlocks ?? [],
+        snapshots = snapshots ?? [];
 
   Wall? wallById(String id) {
     for (final w in walls) {
       if (w.id == id) return w;
     }
     return null;
+  }
+
+  /// Resolves the host wall for [op] by explicit [WallOpening.hostWallId] or
+  /// geometric proximity fallback when `hostWallId == null` (ADV-4).
+  Wall? resolveOpeningHostWall(WallOpening op) {
+    if (op.hostWallId != null) {
+      final direct = wallById(op.hostWallId!);
+      if (direct != null) return direct;
+    }
+    Wall? best;
+    double bestDist = double.infinity;
+    for (final w in walls) {
+      final proj = SegmentOps.projectPointOnSegment(
+        op.position,
+        w.start,
+        w.end,
+      );
+      final d = (proj - op.position).length;
+      final threshold = math.max(15.0, w.totalEffectiveThicknessCm);
+      if (d <= threshold && d < bestDist) {
+        bestDist = d;
+        best = w;
+      }
+    }
+    return best;
   }
 
   ConstructiveElement? constructiveById(String id) {
@@ -153,6 +211,11 @@ class ProjectDocument {
         layerSettings: layerSettings.clone(),
         underlay: underlay?.clone(),
         renovationPhaseFilter: renovationPhaseFilter,
+        northAngleDeg: northAngleDeg,
+        sunTimeHours: sunTimeHours,
+        activeLightGroupIds: Set<String>.from(activeLightGroupIds),
+        lightGroupFilterActive: lightGroupFilterActive,
+        activeMoodboardId: activeMoodboardId,
         walls: walls.map((w) => w.clone()).toList(),
         zones: zones.map((z) => z.clone()).toList(),
         openings: openings.map((o) => o.clone()).toList(),
@@ -161,9 +224,14 @@ class ProjectDocument {
         customDimensions: customDimensions.map((d) => d.clone()).toList(),
         constructiveElements:
             constructiveElements.map((c) => c.clone()).toList(),
+        cameraBookmarks: cameraBookmarks.map((b) => b.clone()).toList(),
+        engineeringItems: engineeringItems.map((n) => n.clone()).toList(),
+        heatedFloorZones: heatedFloorZones.map((h) => h.clone()).toList(),
+        customBlocks: customBlocks.map((b) => b.clone()).toList(),
+        snapshots: snapshots.map((s) => s.clone()).toList(),
       );
 
-  Map<String, dynamic> toJson() => {
+  Map<String, dynamic> toJson({bool includeSnapshots = true}) => {
         'schemaVersion': schemaVersion,
         'version': schemaVersion,
         'projectId': projectId,
@@ -181,6 +249,13 @@ class ProjectDocument {
           'layers': layerSettings.toJson(),
           if (renovationPhaseFilter != RenovationPhaseFilter.all)
             'phase': renovationPhaseFilter.name,
+          'northAngleDeg': northAngleDeg,
+          'sunTimeHours': sunTimeHours,
+          if (lightGroupFilterActive) 'lightGroupFilterActive': true,
+          if (activeLightGroupIds.isNotEmpty)
+            'activeLightGroupIds': activeLightGroupIds.toList(),
+          if (activeMoodboardId != null)
+            'activeMoodboardId': activeMoodboardId,
         },
         if (underlay != null) 'underlay': underlay!.toJson(),
         'walls': walls.map((w) => w.toJson()).toList(),
@@ -192,5 +267,15 @@ class ProjectDocument {
         if (constructiveElements.isNotEmpty)
           'constructives':
               constructiveElements.map((c) => c.toJson()).toList(),
+        if (cameraBookmarks.isNotEmpty)
+          'cameraBookmarks': cameraBookmarks.map((b) => b.toJson()).toList(),
+        if (engineeringItems.isNotEmpty)
+          'engineeringItems': engineeringItems.map((n) => n.toJson()).toList(),
+        if (heatedFloorZones.isNotEmpty)
+          'heatedFloorZones': heatedFloorZones.map((h) => h.toJson()).toList(),
+        if (customBlocks.isNotEmpty)
+          'customBlocks': customBlocks.map((b) => b.toJson()).toList(),
+        if (includeSnapshots && snapshots.isNotEmpty)
+          'snapshots': snapshots.map((s) => s.toJson()).toList(),
       };
 }

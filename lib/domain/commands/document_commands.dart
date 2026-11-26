@@ -1,3 +1,4 @@
+import '../models/camera_bookmark.dart';
 import '../models/constructive_element.dart';
 import '../models/dimension_line.dart';
 import '../models/editor_enums.dart';
@@ -8,6 +9,7 @@ import '../models/room_zone.dart';
 import '../models/underlay_config.dart';
 import '../models/wall.dart';
 import '../models/wall_opening.dart';
+import '../presets/style_moodboards.dart';
 import 'cad_command.dart';
 
 class UpdateWallHeightCommand extends CadCommand {
@@ -95,10 +97,21 @@ class LoadTemplateCommand extends CadCommand {
     }
   }
 
-  static void applySnapshot(ProjectDocument target, ProjectDocument src) {
+  static void applySnapshot(
+    ProjectDocument target,
+    ProjectDocument src, {
+    bool preserveSnapshots = false,
+  }) {
     target.wallHeightMeters = src.wallHeightMeters;
     target.underlay = src.underlay?.clone();
     target.renovationPhaseFilter = src.renovationPhaseFilter;
+    target.northAngleDeg = src.northAngleDeg;
+    target.sunTimeHours = src.sunTimeHours;
+    target.lightGroupFilterActive = src.lightGroupFilterActive;
+    target.activeLightGroupIds
+      ..clear()
+      ..addAll(src.activeLightGroupIds);
+    target.activeMoodboardId = src.activeMoodboardId;
     target.walls
       ..clear()
       ..addAll(src.walls.map((w) => w.clone()));
@@ -120,6 +133,23 @@ class LoadTemplateCommand extends CadCommand {
     target.constructiveElements
       ..clear()
       ..addAll(src.constructiveElements.map((c) => c.clone()));
+    target.cameraBookmarks
+      ..clear()
+      ..addAll(src.cameraBookmarks.map((b) => b.clone()));
+    target.engineeringItems
+      ..clear()
+      ..addAll(src.engineeringItems.map((n) => n.clone()));
+    target.heatedFloorZones
+      ..clear()
+      ..addAll(src.heatedFloorZones.map((h) => h.clone()));
+    target.customBlocks
+      ..clear()
+      ..addAll(src.customBlocks.map((b) => b.clone()));
+    if (!preserveSnapshots) {
+      target.snapshots
+        ..clear()
+        ..addAll(src.snapshots.map((s) => s.clone()));
+    }
   }
 }
 
@@ -165,6 +195,12 @@ class ClearProjectCommand extends CadCommand {
     doc.electricalItems.clear();
     doc.customDimensions.clear();
     doc.constructiveElements.clear();
+    doc.engineeringItems.clear();
+    doc.heatedFloorZones.clear();
+    doc.cameraBookmarks.clear();
+    doc.activeMoodboardId = null;
+    doc.activeLightGroupIds.clear();
+    doc.lightGroupFilterActive = false;
     doc.underlay = null;
   }
 
@@ -361,6 +397,204 @@ class SetRenovationPhaseCommand extends CadCommand {
       doc.zones
         ..clear()
         ..addAll(_beforeZones!.map((z) => z.clone()));
+    }
+  }
+}
+
+class ApplyMoodboardCommand extends CadCommand {
+  final StyleMoodboard moodboard;
+  final String? targetZoneId;
+  ProjectDocument? _beforeState;
+
+  ApplyMoodboardCommand(this.moodboard, {this.targetZoneId});
+
+  @override
+  String get description => 'Применить стиль «${moodboard.nameRu}»';
+
+  @override
+  void execute(ProjectDocument doc) {
+    _beforeState ??= doc.clone();
+    doc.activeMoodboardId = moodboard.id;
+
+    final targetZones = targetZoneId == null
+        ? doc.zones
+        : doc.zones.where((z) => z.id == targetZoneId).toList();
+
+    final boundaryIds = <String>{};
+    for (final z in targetZones) {
+      final lower = z.name.toLowerCase();
+      final isWet = lower.contains('санузел') ||
+          lower.contains('ванн') ||
+          lower.contains('туалет') ||
+          lower.contains('душ');
+      z.textureId = isWet
+          ? moodboard.wetZoneTileTextureId
+          : moodboard.floorTextureId;
+      z.colorArgb = moodboard.zoneColorArgb;
+      boundaryIds.addAll(z.boundaryWallIds);
+    }
+
+    for (int i = 0; i < doc.walls.length; i++) {
+      final w = doc.walls[i];
+      if (targetZoneId != null &&
+          boundaryIds.isNotEmpty &&
+          !boundaryIds.contains(w.id)) {
+        continue;
+      }
+      final tex = i == 0 ? moodboard.accentWallTextureId : moodboard.wallTextureId;
+      w.textureSideA = tex;
+      w.textureSideB = moodboard.wallTextureId;
+    }
+
+    if (targetZoneId == null) {
+      for (final o in doc.objects) {
+        o.textureId ??= moodboard.furnitureTextureId;
+      }
+    }
+  }
+
+  @override
+  void undo(ProjectDocument doc) {
+    if (_beforeState != null) {
+      LoadTemplateCommand.applySnapshot(doc, _beforeState!);
+    }
+  }
+}
+
+class UpdateSunSettingsCommand extends CadCommand {
+  final double? northAngleDeg;
+  final double? sunTimeHours;
+  @override
+  final String? mergeKey;
+
+  double? _beforeNorth;
+  double? _beforeSun;
+
+  UpdateSunSettingsCommand({
+    this.northAngleDeg,
+    this.sunTimeHours,
+    this.mergeKey,
+  });
+
+  @override
+  String get description => 'Настроить инсоляцию и север';
+
+  @override
+  void execute(ProjectDocument doc) {
+    _beforeNorth ??= doc.northAngleDeg;
+    _beforeSun ??= doc.sunTimeHours;
+    if (northAngleDeg != null) {
+      doc.northAngleDeg = northAngleDeg! % 360.0;
+    }
+    if (sunTimeHours != null) {
+      doc.sunTimeHours = sunTimeHours!.clamp(7.0, 22.0);
+    }
+  }
+
+  @override
+  void undo(ProjectDocument doc) {
+    if (_beforeNorth != null) doc.northAngleDeg = _beforeNorth!;
+    if (_beforeSun != null) doc.sunTimeHours = _beforeSun!;
+  }
+
+  @override
+  CadCommand? tryMerge(CadCommand next) {
+    if (next is! UpdateSunSettingsCommand ||
+        mergeKey == null ||
+        next.mergeKey != mergeKey) {
+      return null;
+    }
+    final merged = UpdateSunSettingsCommand(
+      northAngleDeg: next.northAngleDeg ?? northAngleDeg,
+      sunTimeHours: next.sunTimeHours ?? sunTimeHours,
+      mergeKey: mergeKey,
+    );
+    merged._beforeNorth = _beforeNorth;
+    merged._beforeSun = _beforeSun;
+    return merged;
+  }
+}
+
+class ManageCameraBookmarkCommand extends CadCommand {
+  final CameraBookmark? addBookmark;
+  final String? removeBookmarkId;
+  List<CameraBookmark>? _beforeBookmarks;
+
+  ManageCameraBookmarkCommand.add(CameraBookmark bookmark)
+      : addBookmark = bookmark,
+        removeBookmarkId = null;
+
+  ManageCameraBookmarkCommand.remove(String id)
+      : addBookmark = null,
+        removeBookmarkId = id;
+
+  @override
+  String get description =>
+      addBookmark != null ? 'Сохранить ракурс 3D' : 'Удалить ракурс 3D';
+
+  @override
+  void execute(ProjectDocument doc) {
+    _beforeBookmarks ??= doc.cameraBookmarks.map((b) => b.clone()).toList();
+    if (addBookmark != null) {
+      doc.cameraBookmarks.removeWhere((b) => b.id == addBookmark!.id);
+      doc.cameraBookmarks.add(addBookmark!.clone());
+    } else if (removeBookmarkId != null) {
+      doc.cameraBookmarks.removeWhere((b) => b.id == removeBookmarkId);
+    }
+  }
+
+  @override
+  void undo(ProjectDocument doc) {
+    if (_beforeBookmarks != null) {
+      doc.cameraBookmarks
+        ..clear()
+        ..addAll(_beforeBookmarks!.map((b) => b.clone()));
+    }
+  }
+}
+
+class ToggleLightGroupCommand extends CadCommand {
+  final String groupKey;
+  final Set<String> allGroupKeys;
+
+  Set<String>? _beforeActiveIds;
+  bool? _beforeFilterActive;
+
+  ToggleLightGroupCommand({
+    required this.groupKey,
+    required this.allGroupKeys,
+  });
+
+  @override
+  String get description => 'Переключить группу света';
+
+  @override
+  void execute(ProjectDocument doc) {
+    _beforeActiveIds ??= Set<String>.from(doc.activeLightGroupIds);
+    _beforeFilterActive ??= doc.lightGroupFilterActive;
+
+    if (!doc.lightGroupFilterActive) {
+      doc.lightGroupFilterActive = true;
+      doc.activeLightGroupIds
+        ..clear()
+        ..addAll(allGroupKeys);
+    }
+    if (doc.activeLightGroupIds.contains(groupKey)) {
+      doc.activeLightGroupIds.remove(groupKey);
+    } else {
+      doc.activeLightGroupIds.add(groupKey);
+    }
+  }
+
+  @override
+  void undo(ProjectDocument doc) {
+    if (_beforeFilterActive != null) {
+      doc.lightGroupFilterActive = _beforeFilterActive!;
+    }
+    if (_beforeActiveIds != null) {
+      doc.activeLightGroupIds
+        ..clear()
+        ..addAll(_beforeActiveIds!);
     }
   }
 }

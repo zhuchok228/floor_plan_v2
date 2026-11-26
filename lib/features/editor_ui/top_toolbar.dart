@@ -5,8 +5,11 @@ import '../../../app/floor_plan_app.dart';
 import '../../../domain/models/editor_enums.dart';
 import '../../../platform/platform_adapter.dart';
 import '../../../services/export/dxf_exporter.dart';
+import '../../../services/export/html_viewer_exporter.dart';
 import '../../../services/export/pdf_exporter.dart';
 import '../../../services/export/svg_exporter.dart';
+import 'dialogs/kitchen_configurator_dialog.dart';
+import 'dialogs/snapshots_dialog.dart';
 import 'utils/cad_ui_helpers.dart';
 
 class TopToolbar extends StatelessWidget {
@@ -79,6 +82,17 @@ class TopToolbar extends StatelessWidget {
       bytes,
       'floor_plan.svg',
       'image/svg+xml',
+    );
+    if (status != null && context.mounted) {
+      showFloatingSnackBar(context, status);
+    }
+  }
+
+  Future<void> _exportHtmlViewer(BuildContext context) async {
+    final html = HtmlViewerExporter.exportHtml(controller.docStore.document);
+    final status = await PlatformAdapter.openOrDownloadHtml(
+      'Plan_Client_Viewer.html',
+      html,
     );
     if (status != null && context.mounted) {
       showFloatingSnackBar(context, status);
@@ -278,7 +292,19 @@ class TopToolbar extends StatelessWidget {
                       ),
                       onPressed: () => _exportSvg(context),
                     ),
-                    if (!is3DMode)
+                    IconButton(
+                      key: const ValueKey('export_html_viewer_btn'),
+                      tooltip: 'Интерактивный HTML 2D/3D просмотрщик',
+                      icon: Icon(
+                        Icons.public_rounded,
+                        color: isDark
+                            ? Colors.tealAccent
+                            : const Color(0xFF0D9488),
+                        size: 19,
+                      ),
+                      onPressed: () => _exportHtmlViewer(context),
+                    ),
+                    if (!is3DMode) ...[
                       IconButton(
                         tooltip: 'Умная раскладка плитки и калькулятор',
                         icon: Icon(
@@ -290,6 +316,33 @@ class TopToolbar extends StatelessWidget {
                         ),
                         onPressed: onOpenTileStudio,
                       ),
+                      IconButton(
+                        key: const ValueKey('toolbar_kitchen_btn'),
+                        tooltip: 'Умный конструктор кухни',
+                        icon: Icon(
+                          Icons.kitchen_outlined,
+                          color: isDark
+                              ? Colors.orangeAccent
+                              : const Color(0xFFEA580C),
+                          size: 19,
+                        ),
+                        onPressed: () =>
+                            showKitchenConfiguratorDialog(context, controller),
+                      ),
+                      IconButton(
+                        key: const ValueKey('toolbar_snapshots_btn'),
+                        tooltip: 'Варианты планировки (Snapshots)',
+                        icon: Icon(
+                          Icons.compare_arrows_rounded,
+                          color: isDark
+                              ? Colors.lightBlueAccent
+                              : const Color(0xFF0284C7),
+                          size: 19,
+                        ),
+                        onPressed: () =>
+                            showSnapshotsDialog(context, controller),
+                      ),
+                    ],
                     _divider(isDark),
                     IconButton(
                       tooltip: 'Вписать весь чертёж в экран',

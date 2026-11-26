@@ -104,6 +104,7 @@ class UpdateElectricalCommand extends CadCommand {
   final double? tAlongWall;
   final int? sideSign;
   final String? circuitGroupId;
+  final bool clearCircuitGroupId;
   final List<String>? linkedSwitchIds;
   @override
   final String? mergeKey;
@@ -122,6 +123,7 @@ class UpdateElectricalCommand extends CadCommand {
     this.tAlongWall,
     this.sideSign,
     this.circuitGroupId,
+    this.clearCircuitGroupId = false,
     this.linkedSwitchIds,
     this.mergeKey,
   });
@@ -143,7 +145,11 @@ class UpdateElectricalCommand extends CadCommand {
     if (hostWallId != null) item.hostWallId = hostWallId;
     if (tAlongWall != null) item.tAlongWall = tAlongWall;
     if (sideSign != null) item.sideSign = sideSign!;
-    if (circuitGroupId != null) item.circuitGroupId = circuitGroupId;
+    if (clearCircuitGroupId) {
+      item.circuitGroupId = null;
+    } else if (circuitGroupId != null) {
+      item.circuitGroupId = circuitGroupId;
+    }
     if (linkedSwitchIds != null) {
       item.linkedSwitchIds = List<String>.from(linkedSwitchIds!);
     }
@@ -177,7 +183,11 @@ class UpdateElectricalCommand extends CadCommand {
       hostWallId: next.hostWallId ?? hostWallId,
       tAlongWall: next.tAlongWall ?? tAlongWall,
       sideSign: next.sideSign ?? sideSign,
-      circuitGroupId: next.circuitGroupId ?? circuitGroupId,
+      circuitGroupId: next.clearCircuitGroupId
+          ? null
+          : (next.circuitGroupId ?? circuitGroupId),
+      clearCircuitGroupId: next.clearCircuitGroupId ||
+          (clearCircuitGroupId && next.circuitGroupId == null),
       linkedSwitchIds: next.linkedSwitchIds ?? linkedSwitchIds,
       mergeKey: mergeKey,
     );

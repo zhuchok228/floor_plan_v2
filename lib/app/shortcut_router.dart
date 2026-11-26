@@ -6,6 +6,7 @@ import '../core/geometry/vec2.dart';
 import '../domain/commands/object_commands.dart';
 import '../domain/models/editor_enums.dart';
 import '../domain/models/interior_object.dart';
+import '../engine/render_3d/camera_3d.dart';
 import 'app_controller.dart';
 import 'selection_store.dart';
 
@@ -114,6 +115,46 @@ class ShortcutRouter {
     }
 
     final doc = controller.docStore.document;
+
+    // M6: 3D First-Person Walkthrough controls (WASD / Arrows / Q / E / C)
+    if (controller.uiStore.is3DMode &&
+        vp.cameraMode3D == CameraMode3D.walkthrough &&
+        !isCtrl) {
+      final step = isShift ? 32.0 : 18.0;
+      if (key == LogicalKeyboardKey.keyW ||
+          key == LogicalKeyboardKey.arrowUp) {
+        vp.moveWalkthrough(step, 0.0, doc);
+        return true;
+      }
+      if (key == LogicalKeyboardKey.keyS ||
+          key == LogicalKeyboardKey.arrowDown) {
+        vp.moveWalkthrough(-step, 0.0, doc);
+        return true;
+      }
+      if (key == LogicalKeyboardKey.keyA ||
+          key == LogicalKeyboardKey.arrowLeft) {
+        vp.moveWalkthrough(0.0, -step, doc);
+        return true;
+      }
+      if (key == LogicalKeyboardKey.keyD ||
+          key == LogicalKeyboardKey.arrowRight) {
+        vp.moveWalkthrough(0.0, step, doc);
+        return true;
+      }
+      if (key == LogicalKeyboardKey.keyQ) {
+        vp.rotateWalkthroughBy(const Offset(-25, 0));
+        return true;
+      }
+      if (key == LogicalKeyboardKey.keyE) {
+        vp.rotateWalkthroughBy(const Offset(25, 0));
+        return true;
+      }
+      if (key == LogicalKeyboardKey.keyC) {
+        vp.toggleWalkthroughSitting();
+        return true;
+      }
+    }
+
     final selectedObject = controller.selectionStore.resolvePrimaryObject(doc);
 
     if (isCtrl && key == LogicalKeyboardKey.keyD && selectedObject != null) {

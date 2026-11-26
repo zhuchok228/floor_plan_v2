@@ -3,10 +3,13 @@ import 'package:flutter/material.dart';
 import '../../../app/app_controller.dart';
 import '../../../app/selection_store.dart';
 import '../../../app/ui_interop.dart';
+import '../../../domain/commands/block_commands.dart';
 import '../../../domain/commands/object_commands.dart';
 import '../../../domain/models/editor_enums.dart';
 import '../../../domain/models/interior_object.dart';
 import '../../../domain/presets/furniture_presets.dart';
+import '../dialogs/kitchen_configurator_dialog.dart';
+import '../utils/cad_ui_helpers.dart';
 
 class FurnitureFlyout extends StatelessWidget {
   final AppController controller;
@@ -22,22 +25,32 @@ class FurnitureFlyout extends StatelessWidget {
       listenable: Listenable.merge([
         controller.uiStore,
         controller.assetCatalog,
+        controller.docStore,
       ]),
       builder: (context, _) {
         final isDark = controller.uiStore.isDarkTheme;
         final activeCat = controller.uiStore.activeFurnitureFlyoutCategory;
         final models = controller.assetCatalog.models;
         final textures = controller.assetCatalog.textures;
-        final List<String> allCats = ['Все', ...kModelCategoryNamesRu.values];
+        final customBlocks = controller.docStore.document.customBlocks;
+        final List<String> allCats = [
+          'Все',
+          'Мои сборки',
+          ...kModelCategoryNamesRu.values,
+        ];
 
-        final userModels = activeCat == 'Все'
-            ? models
-            : models.where((m) => m.categoryRu == activeCat).toList();
-        final builtIn = activeCat == 'Все'
-            ? kBuiltInFurniturePresets
-            : kBuiltInFurniturePresets
-                .where((p) => p.category == activeCat)
-                .toList();
+        final userModels = activeCat == 'Мои сборки'
+            ? const <dynamic>[]
+            : (activeCat == 'Все'
+                ? models
+                : models.where((m) => m.categoryRu == activeCat).toList());
+        final builtIn = activeCat == 'Мои сборки'
+            ? const <dynamic>[]
+            : (activeCat == 'Все'
+                ? kBuiltInFurniturePresets
+                : kBuiltInFurniturePresets
+                    .where((p) => p.category == activeCat)
+                    .toList());
 
         return Column(
           mainAxisSize: MainAxisSize.min,
@@ -105,12 +118,16 @@ class FurnitureFlyout extends StatelessWidget {
                   items: allCats.map((cat) {
                     final userCount = cat == 'Все'
                         ? models.length
-                        : models.where((m) => m.categoryRu == cat).length;
+                        : (cat == 'Мои сборки'
+                            ? 0
+                            : models.where((m) => m.categoryRu == cat).length);
                     final builtinCount = cat == 'Все'
                         ? kBuiltInFurniturePresets.length
-                        : kBuiltInFurniturePresets
-                            .where((p) => p.category == cat)
-                            .length;
+                        : (cat == 'Мои сборки'
+                            ? customBlocks.length
+                            : kBuiltInFurniturePresets
+                                .where((p) => p.category == cat)
+                                .length);
                     final total = userCount + builtinCount;
                     return DropdownMenuItem<String>(
                       value: cat,
@@ -167,6 +184,25 @@ class FurnitureFlyout extends StatelessWidget {
                 ),
               ),
             ),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  key: const ValueKey('open_smart_kitchen_btn'),
+                  onPressed: () {
+                    controller.uiStore
+                        .setActiveDockFlyout(ActiveDockFlyout.none);
+                    showKitchenConfiguratorDialog(context, controller);
+                  },
+                  icon: const Icon(Icons.kitchen_outlined, size: 16),
+                  label: const Text(
+                    'Умный конструктор кухни (L / U / Линейная)',
+                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ),
+            ),
             Divider(
               color: isDark ? Colors.white24 : const Color(0xFFE2E8F0),
               height: 10,
@@ -175,6 +211,77 @@ class FurnitureFlyout extends StatelessWidget {
               child: ListView(
                 padding: EdgeInsets.zero,
                 children: [
+                  if (activeCat == 'Все' || activeCat == 'Мои сборки')
+                    ...customBlocks.map(
+                      (blk) => Container(
+                        margin: const EdgeInsets.only(bottom: 6),
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF0D99FF).withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: const Color(0xFF0D99FF).withValues(alpha: 0.4),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.widgets_outlined,
+                              color: Color(0xFF0D99FF),
+                              size: 22,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: InkWell(
+                                onTap: () {
+                                  controller.insertCustomBlock(blk);
+                                  controller.uiStore
+                                      .setActiveDockFlyout(ActiveDockFlyout.none);
+                                  showFloatingSnackBar(
+                                    context,
+                                    'Вставлена сборка «${blk.name}»',
+                                  );
+                                },
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      blk.name,
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 12.5,
+                                        color: isDark
+                                            ? Colors.white
+                                            : Colors.black87,
+                                      ),
+                                    ),
+                                    Text(
+                                      'Мои сборки • ${blk.totalItemsCount} элем.',
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        color: isDark
+                                            ? Colors.white60
+                                            : Colors.black54,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              icon: const Icon(
+                                Icons.delete_outline,
+                                size: 17,
+                                color: Colors.redAccent,
+                              ),
+                              onPressed: () => controller.docStore.execute(
+                                DeleteCustomBlockCommand(blk.id),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ...userModels.map(
                     (m) => InkWell(
                       onTap: () {

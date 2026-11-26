@@ -188,8 +188,7 @@ abstract final class SvgExporter {
       if (!isStatusVisibleInPhase(op.status, doc.renovationPhaseFilter)) {
         continue;
       }
-      final hostWall =
-          op.hostWallId != null ? doc.wallById(op.hostWallId!) : null;
+      final hostWall = doc.resolveOpeningHostWall(op);
       if (hostWall != null &&
           !isStatusVisibleInPhase(hostWall.status, doc.renovationPhaseFilter)) {
         continue;

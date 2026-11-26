@@ -7,7 +7,9 @@ import '../../core/geometry/segment_ops.dart';
 import '../../core/geometry/vec2.dart';
 import '../../domain/models/editor_enums.dart';
 import '../../domain/models/electrical_item.dart';
+import '../../domain/models/project_document.dart';
 import '../../domain/models/wall.dart';
+import '../../features/electrical_pro/electrical_pro_calculator.dart';
 import 'cad_2d_painter.dart' show CadDerivedGeometryCache, CadTextPainterCache;
 
 abstract final class ElectricalPainter {
@@ -308,9 +310,15 @@ abstract final class ElectricalPainter {
       tpH.paint(canvas, hOffset);
     }
 
-    if (showElectricalLabels && item.showLabel && item.groupLabel.isNotEmpty) {
+    final effectiveLabel = [
+      if (item.circuitGroupId != null && item.circuitGroupId!.isNotEmpty)
+        item.circuitGroupId!,
+      if (item.groupLabel.isNotEmpty) item.groupLabel,
+    ].join(' ');
+
+    if (showElectricalLabels && item.showLabel && effectiveLabel.isNotEmpty) {
       final tpLabel = textCache.getOrLayout(
-        text: item.groupLabel,
+        text: effectiveLabel,
         fontSize: 9.0 / qScale,
         colorArgb: isDarkTheme ? 0xFFFFFFFF : 0xFF0F172A,
         fontWeight: FontWeight.bold,
@@ -519,6 +527,115 @@ abstract final class ElectricalPainter {
           canvas,
           Offset(midPt.dx - tp.width / 2, midPt.dy - tp.height / 2),
         );
+      }
+    }
+  }
+
+  static void paintCableRoutingAndLinks(
+    Canvas canvas,
+    ProjectDocument doc, {
+    required ElectricalProReport? proReport,
+    required bool showCableRouting,
+    required bool showSwitchLinks,
+    required String? selectedElectricalId,
+    required double canvasScale,
+    required bool isDarkTheme,
+    required CadTextPainterCache textCache,
+  }) {
+    if (showCableRouting && proReport != null) {
+      // Draw panel origin glyph if routes exist
+      if (proReport.routes.isNotEmpty) {
+        final pOrig = Offset(proReport.panelOrigin.x, proReport.panelOrigin.y);
+        canvas.drawRect(
+          Rect.fromCenter(center: pOrig, width: 16, height: 10),
+          Paint()
+            ..color = const Color(0xFF0F172A)
+            ..style = PaintingStyle.fill,
+        );
+        canvas.drawRect(
+          Rect.fromCenter(center: pOrig, width: 16, height: 10),
+          Paint()
+            ..color = const Color(0xFFF59E0B)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.6 / canvasScale,
+        );
+      }
+
+      for (final route in proReport.routes) {
+        if (route.points.length < 2) continue;
+        final isSel = route.itemId == selectedElectricalId;
+        final paint = Paint()
+          ..color = Color(route.colorArgb).withValues(alpha: isSel ? 0.95 : 0.72)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = (isSel ? 2.4 : 1.5) / canvasScale
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round;
+
+        final path = Path()
+          ..moveTo(route.points[0].x, route.points[0].y);
+        for (int i = 1; i < route.points.length; i++) {
+          path.lineTo(route.points[i].x, route.points[i].y);
+        }
+        canvas.drawPath(path, paint);
+
+        // Wall-chase drop tick at item endpoint
+        if (route.chasingM > 0.05) {
+          final end = route.points.last;
+          final r = 4.0 / canvasScale.clamp(0.7, 1.8);
+          canvas.drawCircle(
+            Offset(end.x, end.y),
+            r,
+            Paint()
+              ..color = Color(route.colorArgb)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1.3 / canvasScale,
+          );
+        }
+      }
+    }
+
+    if (showSwitchLinks) {
+      for (final sw in doc.electricalItems) {
+        if (sw.type != ElectricalType.switchItem) continue;
+        final lights =
+            ElectricalProCalculator.resolveLinkedLightsForSwitch(doc, sw);
+        if (lights.isEmpty) continue;
+        final a = Offset(sw.position.x, sw.position.y);
+        for (final lt in lights) {
+          final b = Offset(lt.position.x, lt.position.y);
+          final delta = b - a;
+          final dist = delta.distance;
+          if (dist < 2.0) continue;
+          final norm = Offset(-delta.dy, delta.dx) / dist;
+          final bend = (dist * 0.22).clamp(18.0, 55.0);
+          final ctrl = (a + b) * 0.5 + norm * bend;
+
+          final isHighlighted = sw.id == selectedElectricalId ||
+              lt.id == selectedElectricalId;
+          final arcPaint = Paint()
+            ..color = (isHighlighted
+                    ? const Color(0xFFF59E0B)
+                    : const Color(0xFF10B981))
+                .withValues(alpha: isHighlighted ? 0.95 : 0.78)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = (isHighlighted ? 2.2 : 1.4) / canvasScale
+            ..strokeCap = StrokeCap.round;
+
+          // Dashed quadratic Bezier curve
+          const int steps = 16;
+          for (int s = 0; s < steps; s += 2) {
+            final t0 = s / steps;
+            final t1 = math.min(1.0, (s + 1) / steps);
+            Offset evalQ(double t) {
+              final mt = 1.0 - t;
+              return Offset(
+                mt * mt * a.dx + 2 * mt * t * ctrl.dx + t * t * b.dx,
+                mt * mt * a.dy + 2 * mt * t * ctrl.dy + t * t * b.dy,
+              );
+            }
+            canvas.drawLine(evalQ(t0), evalQ(t1), arcPaint);
+          }
+        }
       }
     }
   }

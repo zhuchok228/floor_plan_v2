@@ -302,11 +302,9 @@ abstract final class SelectionHitTester {
     for (int i = doc.openings.length - 1; i >= 0; i--) {
       final op = doc.openings[i];
       if (!isStatusVisibleInPhase(op.status, phaseFilter)) continue;
-      if (op.hostWallId != null) {
-        final hw = doc.wallById(op.hostWallId!);
-        if (hw != null && !isStatusVisibleInPhase(hw.status, phaseFilter)) {
-          continue;
-        }
+      final hw = doc.resolveOpeningHostWall(op);
+      if (hw != null && !isStatusVisibleInPhase(hw.status, phaseFilter)) {
+        continue;
       }
       if ((Offset(op.position.x, op.position.y) - worldPos).distance <
           math.max(op.widthMeters * 50.0, 25.0 / canvasScale)) {
@@ -421,11 +419,9 @@ abstract final class SelectionHitTester {
 
     for (final op in doc.openings.reversed) {
       if (!isStatusVisibleInPhase(op.status, phaseFilter)) continue;
-      if (op.hostWallId != null) {
-        final hw = doc.wallById(op.hostWallId!);
-        if (hw != null && !isStatusVisibleInPhase(hw.status, phaseFilter)) {
-          continue;
-        }
+      final hw = doc.resolveOpeningHostWall(op);
+      if (hw != null && !isStatusVisibleInPhase(hw.status, phaseFilter)) {
+        continue;
       }
       if ((Offset(op.position.x, op.position.y) - worldPos).distance <
           math.max(op.widthMeters * 50.0, 28.0 / canvasScale)) {
@@ -568,11 +564,9 @@ abstract final class SelectionHitTester {
       }
       for (final op in doc.openings) {
         if (!isStatusVisibleInPhase(op.status, phaseFilter)) continue;
-        if (op.hostWallId != null) {
-          final hw = doc.wallById(op.hostWallId!);
-          if (hw != null && !isStatusVisibleInPhase(hw.status, phaseFilter)) {
-            continue;
-          }
+        final hw = doc.resolveOpeningHostWall(op);
+        if (hw != null && !isStatusVisibleInPhase(hw.status, phaseFilter)) {
+          continue;
         }
         final opRect = Rect.fromCenter(
           center: Offset(op.position.x, op.position.y),

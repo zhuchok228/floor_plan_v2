@@ -3,8 +3,15 @@ import 'dart:ui' show Offset, Size;
 
 import 'package:flutter/foundation.dart';
 
+import '../core/geometry/segment_ops.dart';
 import '../core/geometry/snapping_engine.dart';
+import '../core/geometry/vec2.dart';
+import '../domain/models/camera_bookmark.dart';
+import '../domain/models/editor_enums.dart';
+import '../domain/models/project_document.dart';
 import '../domain/models/wall.dart';
+import '../engine/render_3d/camera_3d.dart';
+import '../engine/render_3d/mesh_3d.dart';
 
 class WallHitPolygon3D {
   final Wall wall;
@@ -26,6 +33,12 @@ class ViewportStore extends ChangeNotifier {
   Offset cameraPan3D = Offset.zero;
   double wallRiseProgress = 0.0;
   final List<WallHitPolygon3D> last3DWallHitPolygons = [];
+
+  CameraMode3D cameraMode3D = CameraMode3D.orbit;
+  Vec3 walkthroughEyeCm = const Vec3(200.0, 200.0, 165.0);
+  bool walkthroughSitting = false;
+  double walkthroughYaw = 0.0;
+  double walkthroughPitch = 0.0;
 
   Offset? previewStart;
   Offset? previewEnd;
@@ -152,9 +165,169 @@ class ViewportStore extends ChangeNotifier {
     cameraPitch = 0.72;
     cameraZoom3D = 0.95;
     cameraPan3D = Offset.zero;
+    cameraMode3D = CameraMode3D.orbit;
     _viewportTick++;
     notifyListeners();
   }
+
+  void enterWalkthrough(ProjectDocument doc) {
+    final eyeZ = walkthroughSitting ? 110.0 : 165.0;
+    Vec2 startXY;
+    if (doc.zones.isNotEmpty) {
+      startXY = doc.zones.first.visualCenter;
+    } else {
+      final pivot = Camera3D.computeScenePivot(doc);
+      startXY = Vec2(pivot.dx, pivot.dy);
+    }
+    walkthroughEyeCm = Vec3(startXY.x, startXY.y, eyeZ);
+    walkthroughYaw = 0.0;
+    walkthroughPitch = -0.05;
+    cameraMode3D = CameraMode3D.walkthrough;
+    _viewportTick++;
+    notifyListeners();
+  }
+
+  void exitWalkthrough() {
+    if (cameraMode3D == CameraMode3D.orbit) return;
+    cameraMode3D = CameraMode3D.orbit;
+    _viewportTick++;
+    notifyListeners();
+  }
+
+  void toggleWalkthroughMode(ProjectDocument doc) {
+    if (cameraMode3D == CameraMode3D.walkthrough) {
+      exitWalkthrough();
+    } else {
+      enterWalkthrough(doc);
+    }
+  }
+
+  void toggleWalkthroughSitting() {
+    walkthroughSitting = !walkthroughSitting;
+    walkthroughEyeCm = Vec3(
+      walkthroughEyeCm.x,
+      walkthroughEyeCm.y,
+      walkthroughSitting ? 110.0 : 165.0,
+    );
+    _viewportTick++;
+    notifyListeners();
+  }
+
+  void rotateWalkthroughBy(Offset delta) {
+    if (delta == Offset.zero) return;
+    walkthroughYaw = normalizeYaw(walkthroughYaw + delta.dx * 0.006);
+    walkthroughPitch =
+        (walkthroughPitch - delta.dy * 0.005).clamp(-0.95, 0.95);
+    _viewportTick++;
+    notifyListeners();
+  }
+
+  bool moveWalkthrough(
+    double forwardCm,
+    double strafeCm,
+    ProjectDocument doc,
+  ) {
+    final fwd = Vec2(math.cos(walkthroughYaw), math.sin(walkthroughYaw));
+    final right = Vec2(-fwd.y, fwd.x);
+    final move = fwd * forwardCm + right * strafeCm;
+    if (move.length < 1e-4) return false;
+
+    final curXY = Vec2(walkthroughEyeCm.x, walkthroughEyeCm.y);
+    const double capsuleRadiusCm = 18.0;
+    final int subSteps = math.max(1, (move.length / 8.0).ceil());
+    final Vec2 stepMove = move / subSteps.toDouble();
+    Vec2 posXY = curXY;
+    bool movedAny = false;
+
+    for (int step = 0; step < subSteps; step++) {
+      var candidate = posXY + stepMove;
+      bool blocked = false;
+      for (final w in doc.walls) {
+        if (w.status == RenovationStatus.demolish) continue;
+        final wVec = w.end - w.start;
+        final wLen = wVec.length;
+        if (wLen < 1.0) continue;
+
+        final proj = SegmentOps.projectPointOnSegment(candidate, w.start, w.end);
+        final dist = (candidate - proj).length;
+        final minDist = w.totalEffectiveThicknessCm * 0.5 + capsuleRadiusCm;
+        if (dist < minDist) {
+          final t = SegmentOps.projectTOnSegment(proj, w.start, w.end);
+          final posOnWall = t * wLen;
+          bool insideDoor = false;
+          for (final op in doc.openings) {
+            if (op.status == RenovationStatus.demolish) continue;
+            if (op.type != OpeningType.door) continue;
+            if (op.sillHeightMeters > 0.35 || op.heightMeters < 1.65) continue;
+            final host = doc.resolveOpeningHostWall(op);
+            if (host?.id != w.id) continue;
+            final opT = op.tAlongWall ??
+                SegmentOps.projectTOnSegment(op.position, w.start, w.end);
+            final halfOpenCm = (op.widthMeters * 100.0) * 0.5;
+            if ((posOnWall - opT * wLen).abs() <= math.max(12.0, halfOpenCm - 8.0)) {
+              insideDoor = true;
+              break;
+            }
+          }
+          if (!insideDoor) {
+            final dir = wVec / wLen;
+            final tangentMove = dir * stepMove.dot(dir);
+            final slideCandidate = posXY + tangentMove;
+            final slideDist = SegmentOps.distanceToSegment(
+              slideCandidate,
+              w.start,
+              w.end,
+            );
+            if (slideDist >= minDist - 0.5 && tangentMove.length > 1e-3) {
+              candidate = slideCandidate;
+            } else {
+              blocked = true;
+              break;
+            }
+          }
+        }
+      }
+      if (blocked) break;
+      posXY = candidate;
+      movedAny = true;
+    }
+
+    if (!movedAny) return false;
+    walkthroughEyeCm = Vec3(posXY.x, posXY.y, walkthroughEyeCm.z);
+    _viewportTick++;
+    notifyListeners();
+    return true;
+  }
+
+  void applyCameraBookmark(CameraBookmark bm) {
+    cameraYaw = bm.yaw;
+    cameraPitch = bm.pitch;
+    cameraZoom3D = bm.zoom;
+    cameraPan3D = Offset(bm.panX, bm.panY);
+    cameraMode3D =
+        bm.isWalkthrough ? CameraMode3D.walkthrough : CameraMode3D.orbit;
+    walkthroughSitting = bm.fpEyeHeightM < 1.35;
+    walkthroughEyeCm = Vec3(bm.fpPosX, bm.fpPosY, bm.fpEyeHeightM * 100.0);
+    walkthroughYaw = bm.fpYaw;
+    walkthroughPitch = bm.fpPitch;
+    _viewportTick++;
+    notifyListeners();
+  }
+
+  CameraBookmark createBookmarkSnapshot(String name) => CameraBookmark(
+        name: name,
+        yaw: cameraYaw,
+        pitch: cameraPitch,
+        zoom: cameraZoom3D,
+        panX: cameraPan3D.dx,
+        panY: cameraPan3D.dy,
+        isWalkthrough: cameraMode3D == CameraMode3D.walkthrough,
+        fpPosX: walkthroughEyeCm.x,
+        fpPosY: walkthroughEyeCm.y,
+        fpEyeHeightM: walkthroughEyeCm.z / 100.0,
+        fpYaw: walkthroughYaw,
+        fpPitch: walkthroughPitch,
+      );
 
   void setWallRiseProgress(double value) {
     if (wallRiseProgress == value) return;

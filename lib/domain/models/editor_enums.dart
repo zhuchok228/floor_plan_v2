@@ -73,9 +73,32 @@ enum ActiveDockFlyout {
   textures,
   furniture,
   electrical,
+  engineering,
   snapping,
   underlay,
   validation,
+}
+
+enum EngineeringSystem {
+  plumbing,
+  heatedFloor,
+  hvac,
+}
+
+enum EngineeringKind {
+  coldWaterRiser,
+  hotWaterRiser,
+  sewerRiser110,
+  towelRail,
+  manifold,
+  pipeCold,
+  pipeHot,
+  pipeDrain50,
+  thermostat,
+  radiator,
+  splitIndoor,
+  splitOutdoor,
+  acDrainLine,
 }
 
 enum TileSurfaceMode {

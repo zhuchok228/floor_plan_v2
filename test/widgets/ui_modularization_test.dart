@@ -55,10 +55,16 @@ void main() {
         File('lib/features/tile_studio/tile_models.dart'),
         File('lib/features/tile_studio/tile_calculator.dart'),
         File('lib/features/tile_studio/tile_elevation_builder.dart'),
+        File('lib/features/electrical_pro/electrical_pro_calculator.dart'),
+        File('lib/features/engineering/engineering_calculator.dart'),
+        File('lib/features/kitchen_builder/kitchen_generator.dart'),
         File('lib/features/estimate/estimate_calculator.dart'),
+        File('lib/features/estimate/snapshot_comparison.dart'),
         File('lib/services/export/csv_exporter.dart'),
         File('lib/services/export/dxf_exporter.dart'),
         File('lib/services/export/svg_exporter.dart'),
+        File('lib/services/export/html_viewer_exporter.dart'),
+        File('lib/engine/render_3d/webgl_scene_html_builder.dart'),
       ];
 
       for (final file in pureDartPaths) {

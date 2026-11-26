@@ -15,7 +15,10 @@ import '../../domain/models/editor_enums.dart';
 import '../../domain/models/interior_object.dart';
 import '../../domain/presets/furniture_presets.dart';
 import '../templates/apartment_templates.dart';
+import 'dialogs/kitchen_configurator_dialog.dart';
 import 'dialogs/laser_tape_wizard_dialog.dart';
+import 'dialogs/moodboard_dialog.dart';
+import 'dialogs/snapshots_dialog.dart';
 import 'utils/cad_ui_helpers.dart';
 
 const List<ElectricalPreset> _kPaletteElectricalPresets = [
@@ -53,6 +56,8 @@ Future<void> showCommandPaletteDialog(
   required VoidCallback onExportDxf,
   required VoidCallback onExportSvg,
   required VoidCallback onExportCsv,
+  VoidCallback? onExportHtml,
+  VoidCallback? onCapturePng2x,
 }) {
   return showDialog<void>(
     context: context,
@@ -65,6 +70,8 @@ Future<void> showCommandPaletteDialog(
       onExportDxf: onExportDxf,
       onExportSvg: onExportSvg,
       onExportCsv: onExportCsv,
+      onExportHtml: onExportHtml,
+      onCapturePng2x: onCapturePng2x,
     ),
   );
 }
@@ -78,6 +85,8 @@ class _CommandPaletteDialog extends StatefulWidget {
   final VoidCallback onExportDxf;
   final VoidCallback onExportSvg;
   final VoidCallback onExportCsv;
+  final VoidCallback? onExportHtml;
+  final VoidCallback? onCapturePng2x;
 
   const _CommandPaletteDialog({
     required this.controller,
@@ -88,6 +97,8 @@ class _CommandPaletteDialog extends StatefulWidget {
     required this.onExportDxf,
     required this.onExportSvg,
     required this.onExportCsv,
+    this.onExportHtml,
+    this.onCapturePng2x,
   });
 
   @override
@@ -288,6 +299,63 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
         icon: Icons.table_view_outlined,
         onRun: widget.onExportCsv,
       ),
+      _PaletteAction(
+        category: 'Инструменты',
+        title: 'Инженерка (ВК / Тёплый пол / ОВиК)',
+        subtitle: 'Открыть панель инженерных сетей',
+        icon: Icons.plumbing_rounded,
+        onRun: () {
+          if (ui.is3DMode) widget.onToggle3DMode();
+          ui.setActiveDockFlyout(ActiveDockFlyout.engineering);
+        },
+      ),
+      _PaletteAction(
+        category: 'Мастера',
+        title: 'Умная кухня (конструктор)',
+        subtitle: 'Линейная / L / U планировка, рабочий треугольник, розетки',
+        icon: Icons.kitchen_outlined,
+        onRun: () => showKitchenConfiguratorDialog(widget.parentContext, c),
+      ),
+      _PaletteAction(
+        category: 'Дизайн и 3D',
+        title: 'Палитра стилей (Moodboards)',
+        subtitle: 'Сканди, Лофт, Джапанди, Неоклассика в 1 клик',
+        icon: Icons.palette_outlined,
+        onRun: () => showMoodboardDialog(widget.parentContext, c),
+      ),
+      _PaletteAction(
+        category: 'Мастера',
+        title: 'Варианты планировки (Snapshots)',
+        subtitle: 'Сравнение площади, бюджета, хранения и коллизий',
+        icon: Icons.compare_arrows_rounded,
+        onRun: () => showSnapshotsDialog(widget.parentContext, c),
+      ),
+      _PaletteAction(
+        category: 'Дизайн и 3D',
+        title: '3D Прогулка (1-е лицо)',
+        subtitle: 'Виртуальный тур WASD / джойстик с проходом в двери',
+        icon: Icons.directions_walk_rounded,
+        onRun: () {
+          if (!ui.is3DMode) widget.onToggle3DMode();
+          c.viewportStore.enterWalkthrough(c.docStore.document);
+        },
+      ),
+      if (widget.onCapturePng2x != null)
+        _PaletteAction(
+          category: 'Экспорт',
+          title: 'Снимок 3D в PNG (2×)',
+          subtitle: 'Рендер 3D вида в высоком разрешении',
+          icon: Icons.camera_alt_outlined,
+          onRun: widget.onCapturePng2x!,
+        ),
+      if (widget.onExportHtml != null)
+        _PaletteAction(
+          category: 'Экспорт',
+          title: 'Экспорт интерактивного HTML 2D/3D просмотрщика',
+          subtitle: 'Автономный файл для клиента с комментариями',
+          icon: Icons.public_rounded,
+          onRun: widget.onExportHtml!,
+        ),
     ]);
 
     // 2. Templates

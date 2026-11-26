@@ -9,7 +9,6 @@ import '../../core/units/unit_formatter.dart';
 import '../../domain/models/constructive_element.dart';
 import '../../domain/models/editor_enums.dart';
 import '../../domain/models/project_document.dart';
-import '../../domain/models/wall.dart';
 
 /// Pure-Dart ASCII AutoCAD DXF (`AC1015` / AutoCAD 2000) exporter.
 ///
@@ -25,6 +24,9 @@ abstract final class DxfExporter {
     (name: 'E-ELEC', aciColor: 1, ltype: 'CONTINUOUS'),
     (name: 'A-DIMS', aciColor: 8, ltype: 'CONTINUOUS'),
     (name: 'A-AREA', aciColor: 5, ltype: 'CONTINUOUS'),
+    (name: 'P-PLUMB', aciColor: 4, ltype: 'CONTINUOUS'),
+    (name: 'H-HEAT', aciColor: 30, ltype: 'DASHED'),
+    (name: 'M-HVAC', aciColor: 2, ltype: 'CONTINUOUS'),
   ];
 
   static Uint8List exportBytes(
@@ -251,10 +253,7 @@ abstract final class DxfExporter {
       if (!isStatusVisibleInPhase(op.status, doc.renovationPhaseFilter)) {
         continue;
       }
-      Wall? hostWall;
-      if (op.hostWallId != null) {
-        hostWall = doc.wallById(op.hostWallId!);
-      }
+      final hostWall = doc.resolveOpeningHostWall(op);
       if (hostWall != null &&
           !isStatusVisibleInPhase(hostWall.status, doc.renovationPhaseFilter)) {
         continue;
@@ -443,6 +442,38 @@ abstract final class DxfExporter {
         txt,
         heightMm: 100.0,
         rotationDeg: _dxfAngleDegFromVec(dir),
+      );
+    }
+
+    // 3g. Engineering Systems (P-PLUMB, H-HEAT, M-HVAC)
+    for (final hf in doc.heatedFloorZones) {
+      if (hf.polygon.length >= 3) {
+        _writeLwPolylineCm(buf, 'H-HEAT', hf.polygon, closed: true, ltype: 'DASHED');
+      }
+      if (hf.thermostatPosition != null) {
+        _writeCircleCm(buf, 'H-HEAT', hf.thermostatPosition!, 6.0);
+      }
+    }
+    for (final eng in doc.engineeringItems) {
+      if (!isStatusVisibleInPhase(eng.status, doc.renovationPhaseFilter)) {
+        continue;
+      }
+      final layer = switch (eng.system) {
+        EngineeringSystem.plumbing => 'P-PLUMB',
+        EngineeringSystem.heatedFloor => 'H-HEAT',
+        EngineeringSystem.hvac => 'M-HVAC',
+      };
+      if (eng.endPosition != null) {
+        _writeLineCm(buf, layer, eng.position, eng.endPosition!);
+      } else {
+        _writeCircleCm(buf, layer, eng.position, 8.0);
+      }
+      _writeTextCm(
+        buf,
+        layer,
+        eng.position + const Vec2(0, -12.0),
+        eng.name,
+        heightMm: 75.0,
       );
     }
 
