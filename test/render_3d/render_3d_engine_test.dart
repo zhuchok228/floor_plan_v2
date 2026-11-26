@@ -602,5 +602,141 @@ void main() {
         expect(sockHit.id, equals(socket.id));
       },
     );
+
+    test(
+      'BUG-M5-14: Scene3DCache, Isometric3DPlanPainter, and Scene3DHitTester honor RenovationPhaseFilter for deductions, electrical bindings, and openings',
+      () {
+        final doc = ProjectDocument();
+        final extWall = Wall(
+          const Vec2(200, 100),
+          const Vec2(400, 100),
+          thicknessCm: 20,
+          status: RenovationStatus.existing,
+        );
+        final demoWall = Wall(
+          const Vec2(200, 100),
+          const Vec2(200, 300),
+          thicknessCm: 20,
+          status: RenovationStatus.demolish,
+        );
+        final demoWinOnExt = WallOpening(
+          hostWallId: extWall.id,
+          tAlongWall: 0.5,
+          type: OpeningType.window,
+          subtypeName: 'Окно демонтаж',
+          position: const Vec2(300, 100),
+          widthMeters: 1.0,
+          heightMeters: 1.4,
+          sillHeightMeters: 0.9,
+          status: RenovationStatus.demolish,
+        );
+        final socketOnDemo = ElectricalItem(
+          hostWallId: demoWall.id,
+          tAlongWall: 0.5,
+          sideSign: 1,
+          name: 'Розетка',
+          type: ElectricalType.socket,
+          subType: 'socket_220',
+          position: const Vec2(218.5, 200),
+          heightFromFloorMm: 300,
+        );
+        doc.walls.addAll([extWall, demoWall]);
+        doc.openings.add(demoWinOnExt);
+        doc.electricalItems.add(socketOnDemo);
+
+        final docStore = DocumentStore()..replaceDocument(doc, persistNow: false);
+        final vpStore = ViewportStore();
+        final selStore = SelectionStore();
+        final uiStore = UiChromeStore();
+        final sceneCache = Scene3DCache();
+        addTearDown(() {
+          sceneCache.dispose();
+          docStore.dispose();
+          vpStore.dispose();
+          selStore.dispose();
+          uiStore.dispose();
+        });
+
+        final painter = Isometric3DPlanPainter(
+          docStore: docStore,
+          viewportStore: vpStore,
+          selectionStore: selStore,
+          uiStore: uiStore,
+          wallRiseAnimation: const AlwaysStoppedAnimation(1.0),
+          sceneCache: sceneCache,
+          resolveImage: (_) => null,
+          resolveMesh: (_) => null,
+          repaintListenable:
+              Listenable.merge([docStore, vpStore, selStore, uiStore]),
+        );
+
+        // 1. Initial phase (all): extWall has 10cm start deduction, 1.9m clearLen, socket binds to demoWall
+        uiStore.setRenovationPhaseFilter(RenovationPhaseFilter.all);
+        {
+          final rec = ui.PictureRecorder();
+          painter.paint(Canvas(rec), const Size(1280, 720));
+          rec.endRecording().dispose();
+        }
+        expect(sceneCache.wallDeductionsById[extWall.id], equals((10.0, 0.0)));
+        expect(sceneCache.wallClearLengthMById[extWall.id], closeTo(1.9, 1e-3));
+        expect(
+          sceneCache.electricalBindings[socketOnDemo.id]?.wall.id,
+          equals(demoWall.id),
+        );
+
+        // 2. Switch uiStore to afterFinal on SAME docRevision: cache invalidates & drops demoWall
+        uiStore.setRenovationPhaseFilter(RenovationPhaseFilter.afterFinal);
+        {
+          final rec = ui.PictureRecorder();
+          painter.paint(Canvas(rec), const Size(1280, 720));
+          rec.endRecording().dispose();
+        }
+        expect(sceneCache.wallDeductionsById[extWall.id], equals((0.0, 0.0)));
+        expect(sceneCache.wallClearLengthMById[extWall.id], closeTo(2.0, 1e-3));
+        expect(sceneCache.wallDeductionsById.containsKey(demoWall.id), isFalse);
+        expect(
+          sceneCache.electricalBindings[socketOnDemo.id]?.wall.id,
+          isNot(demoWall.id),
+        );
+
+        // 3. Scene3DHitTester must NOT pick demolish window on existing wall in afterFinal (hits solid wall instead)
+        final bounds = Camera3D.computeSceneBounds(doc);
+        final camera = Camera3D.fromViewport(
+          size: const Size(1280, 720),
+          yaw: 0.0,
+          pitch: 0.65,
+          zoom: 1.2,
+          pan: Offset.zero,
+          pivot: Offset(
+            (bounds.minX + bounds.maxX) * 0.5,
+            (bounds.minY + bounds.maxY) * 0.5,
+          ),
+        );
+        final winTapPt = camera.project(const Vec3(300, 110, 160)).$1;
+        final hitAfter = Scene3DHitTester.hitTest(
+          winTapPt,
+          doc: doc,
+          camera: camera,
+          wallViewMode: WallViewMode3D.fullWalls,
+          effectiveDocWallHeightM: 2.7,
+          phaseFilter: RenovationPhaseFilter.afterFinal,
+        );
+        expect(hitAfter, isNotNull);
+        expect(hitAfter!.type, equals(HitEntity3DType.wall));
+        expect(hitAfter.id, equals(extWall.id));
+
+        final hitBefore = Scene3DHitTester.hitTest(
+          winTapPt,
+          doc: doc,
+          camera: camera,
+          wallViewMode: WallViewMode3D.fullWalls,
+          effectiveDocWallHeightM: 2.7,
+          phaseFilter: RenovationPhaseFilter.beforeExisting,
+        );
+        expect(hitBefore, isNotNull);
+        expect(hitBefore!.type, equals(HitEntity3DType.opening));
+        expect(hitBefore.id, equals(demoWinOnExt.id));
+      },
+    );
   });
 }

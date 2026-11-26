@@ -568,6 +568,12 @@ abstract final class SelectionHitTester {
       }
       for (final op in doc.openings) {
         if (!isStatusVisibleInPhase(op.status, phaseFilter)) continue;
+        if (op.hostWallId != null) {
+          final hw = doc.wallById(op.hostWallId!);
+          if (hw != null && !isStatusVisibleInPhase(hw.status, phaseFilter)) {
+            continue;
+          }
+        }
         final opRect = Rect.fromCenter(
           center: Offset(op.position.x, op.position.y),
           width: op.widthMeters * 100.0,

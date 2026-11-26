@@ -368,7 +368,10 @@ class TopToolbar extends StatelessWidget {
                       Builder(
                         builder: (_) {
                           final issues =
-                              controller.docStore.computeValidationIssues();
+                              controller.docStore.computeValidationIssues(
+                            phaseFilter:
+                                controller.uiStore.renovationPhaseFilter,
+                          );
                           final count = issues.length;
                           final color = count == 0
                               ? const Color(0xFF10B981)

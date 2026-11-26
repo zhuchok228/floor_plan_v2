@@ -19,7 +19,9 @@ class ValidationPanel extends StatelessWidget {
       builder: (context, _) {
         final ui = controller.uiStore;
         final isDark = ui.isDarkTheme;
-        final issues = controller.docStore.computeValidationIssues();
+        final issues = controller.docStore.computeValidationIssues(
+          phaseFilter: ui.renovationPhaseFilter,
+        );
         final textCol = isDark ? Colors.white : const Color(0xFF0F172A);
         final subCol = isDark ? Colors.white70 : const Color(0xFF64748B);
 

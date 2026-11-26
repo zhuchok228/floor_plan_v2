@@ -95,6 +95,7 @@ class WallSpanSegment {
 
 class Scene3DCache {
   int cachedRevision = -1;
+  RenovationPhaseFilter cachedPhaseFilter = RenovationPhaseFilter.all;
   int tileCalculateCount = 0;
 
   Map<String, (double startDed, double endDed)> wallDeductionsById = {};
@@ -104,16 +105,24 @@ class Scene3DCache {
   Map<String, ElectricalWallBindingResult?> electricalBindings = {};
   final CadTextPainterCache textCache = CadTextPainterCache(maxEntries: 256);
 
-  void ensureUpdated(ProjectDocument doc, int revision) {
-    if (cachedRevision == revision) return;
+  void ensureUpdated(
+    ProjectDocument doc,
+    int revision, {
+    RenovationPhaseFilter phaseFilter = RenovationPhaseFilter.all,
+  }) {
+    if (cachedRevision == revision && cachedPhaseFilter == phaseFilter) return;
     cachedRevision = revision;
+    cachedPhaseFilter = phaseFilter;
 
-    final wallGeos = doc.walls.map((w) => w.toGeo()).toList();
+    final visibleWalls = doc.walls
+        .where((w) => isStatusVisibleInPhase(w.status, phaseFilter))
+        .toList();
+    final wallGeos = visibleWalls.map((w) => w.toGeo()).toList();
     wallDeductionsById = {};
     wallClearLengthMById = {};
     wallTileConfigById = {};
-    for (int i = 0; i < doc.walls.length; i++) {
-      final w = doc.walls[i];
+    for (int i = 0; i < visibleWalls.length; i++) {
+      final w = visibleWalls[i];
       final wGeo = wallGeos[i];
       wallDeductionsById[w.id] =
           WallDeductions.calcWallDeductions(wGeo, wallGeos);

@@ -299,6 +299,7 @@ abstract final class Scene3DHitTester {
 
       final wallOpenings = <WallOpening>[];
       for (final op in doc.openings) {
+        if (!isStatusVisibleInPhase(op.status, activePhase)) continue;
         if (op.hostWallId == wall.id) {
           wallOpenings.add(op);
         } else if (op.hostWallId == null) {

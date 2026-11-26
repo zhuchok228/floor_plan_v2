@@ -159,12 +159,30 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
   }) {
     final doc = widget.controller.docStore.document;
     final vp = widget.controller.viewportStore;
+    final phaseFilter = widget.controller.uiStore.renovationPhaseFilter;
+    final visibleWalls = doc.walls
+        .where((w) => isStatusVisibleInPhase(w.status, phaseFilter))
+        .map((w) => w.toGeo())
+        .toList();
+    final visibleOpenings = doc.openings
+        .where((o) {
+          if (!isStatusVisibleInPhase(o.status, phaseFilter)) return false;
+          if (o.hostWallId != null) {
+            final hw = doc.wallById(o.hostWallId!);
+            if (hw != null && !isStatusVisibleInPhase(hw.status, phaseFilter)) {
+              return false;
+            }
+          }
+          return true;
+        })
+        .map((o) => o.toGeo())
+        .toList();
     final res = SnappingEngine.snapPoint(
       Vec2(rawWorldPoint.dx, rawWorldPoint.dy),
       config: doc.snapSettings.toConfig(),
       canvasScale: vp.canvasScale,
-      walls: doc.walls.map((w) => w.toGeo()).toList(),
-      openings: doc.openings.map((o) => o.toGeo()).toList(),
+      walls: visibleWalls,
+      openings: visibleOpenings,
       electrical: doc.electricalItems.map((e) => e.toGeo()).toList(),
       showElectrical: doc.layerSettings.showElectricalLayer,
       referenceStart:
@@ -193,8 +211,10 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
     Vec2? bestProj;
     double minDist = snapDistance;
     final rawVec = Vec2(rawWorldPos.dx, rawWorldPos.dy);
+    final phaseFilter = widget.controller.uiStore.renovationPhaseFilter;
 
     for (final wall in doc.walls) {
+      if (!isStatusVisibleInPhase(wall.status, phaseFilter)) continue;
       final proj = SegmentOps.projectPointOnSegment(rawVec, wall.start, wall.end);
       final dist = (rawVec - proj).length;
       if (dist < minDist) {
@@ -455,7 +475,10 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
 
     if (ui.pendingElectricalPreset != null) {
       final p = ui.pendingElectricalPreset!;
-      final wallGeos = doc.walls.map((w) => w.toGeo()).toList();
+      final wallGeos = doc.walls
+          .where((w) => isStatusVisibleInPhase(w.status, ui.renovationPhaseFilter))
+          .map((w) => w.toGeo())
+          .toList();
       final snapRes = ElectricalSnap.snapElectricalToWall(
         Vec2(worldPos.dx, worldPos.dy),
         p.type == ElectricalType.light,
@@ -671,7 +694,11 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
         final res = TopologyOps.computeExtendOrTrim(
           target: targetWall.toGeo(),
           tapWorld: tapVec,
-          allWalls: doc.walls.map((w) => w.toGeo()).toList(),
+          allWalls: doc.walls
+              .where((w) =>
+                  isStatusVisibleInPhase(w.status, ui.renovationPhaseFilter))
+              .map((w) => w.toGeo())
+              .toList(),
         );
         if (res == null) {
           widget.onShowMessage?.call('Не найдена пересекающая стена для удлинения/обрезки');
@@ -737,6 +764,7 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
       Wall? bestWall;
       double bestDist = 45.0;
       for (final w in doc.walls) {
+        if (!isStatusVisibleInPhase(w.status, ui.renovationPhaseFilter)) continue;
         final d = SegmentOps.distanceToSegment(pos, w.start, w.end);
         if (d < bestDist) {
           bestDist = d;
@@ -1243,10 +1271,15 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
                   _draggedElectricalItem!.hostWallId = null;
                   _draggedElectricalItem!.tAlongWall = null;
                 } else {
+                  final visibleWallGeos = doc.walls
+                      .where((w) => isStatusVisibleInPhase(
+                          w.status, ui.renovationPhaseFilter))
+                      .map((w) => w.toGeo())
+                      .toList();
                   final snapRes = ElectricalSnap.snapElectricalToWall(
                     Vec2(worldPos.dx, worldPos.dy),
                     false,
-                    doc.walls.map((w) => w.toGeo()).toList(),
+                    visibleWallGeos,
                     snapToGrid: doc.snapSettings.snapToGrid,
                     gridStepCm: doc.snapSettings.gridStepCm,
                   );

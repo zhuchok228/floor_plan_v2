@@ -175,6 +175,7 @@ class _FloorPlanEditorState extends State<FloorPlanEditor>
       camera: camera,
       wallViewMode: _controller.uiStore.wallViewMode3D,
       effectiveDocWallHeightM: doc.wallHeightMeters * _wallRiseAnimation.value,
+      phaseFilter: _controller.uiStore.renovationPhaseFilter,
     );
 
     if (hit == null) {

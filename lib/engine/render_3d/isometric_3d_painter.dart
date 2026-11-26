@@ -37,7 +37,11 @@ class Isometric3DPlanPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final doc = docStore.document;
-    sceneCache.ensureUpdated(doc, docStore.revision);
+    sceneCache.ensureUpdated(
+      doc,
+      docStore.revision,
+      phaseFilter: uiStore.renovationPhaseFilter,
+    );
 
     final bounds = Camera3D.computeSceneBounds(doc);
     final pivot = Offset(

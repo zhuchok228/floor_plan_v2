@@ -12,6 +12,7 @@ import 'package:floor_plan/domain/models/electrical_item.dart';
 import 'package:floor_plan/domain/models/interior_object.dart';
 import 'package:floor_plan/domain/models/project_document.dart';
 import 'package:floor_plan/domain/models/room_zone.dart';
+import 'package:floor_plan/domain/models/snap_settings.dart';
 import 'package:floor_plan/domain/models/tile_layout_config.dart';
 import 'package:floor_plan/domain/models/wall.dart';
 import 'package:floor_plan/domain/models/wall_opening.dart';
@@ -19,6 +20,8 @@ import 'package:floor_plan/engine/cad_2d/auto_pan_controller.dart';
 import 'package:floor_plan/engine/cad_2d/cad_2d_canvas.dart';
 import 'package:floor_plan/engine/cad_2d/cad_2d_painter.dart';
 import 'package:floor_plan/engine/cad_2d/selection_hit_tester.dart';
+import 'package:floor_plan/features/editor_ui/top_toolbar.dart';
+import 'package:floor_plan/features/editor_ui/validation_panel.dart';
 import 'package:floor_plan/main.dart';
 import 'package:floor_plan/platform/platform_adapter_io.dart';
 
@@ -712,6 +715,305 @@ void main() {
         expect(derived.furnitureClearances[sofa.id]?.topWallPt, isNotNull);
         expect(derived.electricalWallBindingsBase[socket.id], isNotNull);
         expect(derived.lightNearestWalls[light.id], isNotEmpty);
+      },
+    );
+  });
+
+  group('RenovationPhaseFilter HitTest, Validation & Canvas Snapping (BUG-M5-12 & BUG-M5-13)', () {
+    setUp(() {
+      PlatformAdapterImpl.storageDirOverrideForTest = null;
+      PlatformAdapterImpl.clearMemoryStorageForTest();
+    });
+
+    tearDown(() {
+      PlatformAdapterImpl.clearMemoryStorageForTest();
+    });
+
+    test(
+      'BUG-M5-12: computeMarqueeSelection skips existing openings hosted on phase-hidden walls and deleteSelection preserves them',
+      () {
+        final ctrl = AppController();
+        addTearDown(ctrl.dispose);
+
+        final demoWall = Wall(
+          const Vec2(50, 150),
+          const Vec2(250, 150),
+          thicknessCm: 16,
+          status: RenovationStatus.demolish,
+        );
+        final existingWinOnDemo = WallOpening(
+          type: OpeningType.window,
+          subtypeName: 'Окно',
+          position: const Vec2(150, 150),
+          widthMeters: 1.0,
+          heightMeters: 1.4,
+          sillHeightMeters: 0.9,
+          hostWallId: demoWall.id,
+          tAlongWall: 0.5,
+          status: RenovationStatus.existing,
+        );
+        final newWall = Wall(
+          const Vec2(50, 300),
+          const Vec2(250, 300),
+          thicknessCm: 16,
+          status: RenovationStatus.newBuild,
+        );
+        final existingDoorOnNew = WallOpening(
+          type: OpeningType.door,
+          subtypeName: 'Дверь',
+          position: const Vec2(150, 300),
+          widthMeters: 0.8,
+          heightMeters: 2.0,
+          hostWallId: newWall.id,
+          tAlongWall: 0.5,
+          status: RenovationStatus.existing,
+        );
+
+        ctrl.docStore.replaceDocument(
+          ProjectDocument(
+            walls: [demoWall, newWall],
+            openings: [existingWinOnDemo, existingDoorOnNew],
+          ),
+          clearHistory: true,
+          persistNow: false,
+        );
+
+        // 1. afterFinal hides demoWall -> existingWinOnDemo must NOT be marquee-selected or deleted
+        ctrl.setRenovationPhaseFilter(RenovationPhaseFilter.afterFinal);
+        final resAfter = SelectionHitTester.computeMarqueeSelection(
+          marqueeWorld: const Rect.fromLTRB(40, 100, 260, 200),
+          isLeftToRight: true,
+          canvasScale: 1.0,
+          doc: ctrl.docStore.document,
+          phaseFilter: ctrl.uiStore.renovationPhaseFilter,
+        );
+        expect(resAfter.wallIds, isEmpty);
+        expect(resAfter.openingIds, isEmpty);
+
+        ctrl.selectionStore.setMultiSelection(
+          wallIds: resAfter.wallIds,
+          openingIds: resAfter.openingIds,
+        );
+        ctrl.deleteSelection();
+        expect(ctrl.docStore.document.openings, hasLength(2));
+
+        // 2. beforeExisting hides newWall -> existingDoorOnNew must NOT be marquee-selected
+        ctrl.setRenovationPhaseFilter(RenovationPhaseFilter.beforeExisting);
+        final resBefore = SelectionHitTester.computeMarqueeSelection(
+          marqueeWorld: const Rect.fromLTRB(40, 250, 260, 350),
+          isLeftToRight: true,
+          canvasScale: 1.0,
+          doc: ctrl.docStore.document,
+          phaseFilter: ctrl.uiStore.renovationPhaseFilter,
+        );
+        expect(resBefore.wallIds, isEmpty);
+        expect(resBefore.openingIds, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'BUG-M5-13: DocumentStore.computeValidationIssues matches CadDerivedGeometryCache across phases and updates ValidationPanel/TopToolbar',
+      (tester) async {
+        tester.view.physicalSize = const Size(1440, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final ctrl = AppController();
+        addTearDown(ctrl.dispose);
+
+        final demoWall = Wall(
+          const Vec2(100, 100),
+          const Vec2(300, 100),
+          thicknessCm: 15,
+          status: RenovationStatus.demolish,
+        );
+        final doorOnDemo = WallOpening(
+          type: OpeningType.door,
+          subtypeName: 'Дверь',
+          position: const Vec2(200, 100),
+          widthMeters: 0.9,
+          heightMeters: 2.0,
+          hostWallId: demoWall.id,
+          tAlongWall: 0.5,
+          status: RenovationStatus.existing,
+        );
+        final sofa = InteriorObject(
+          category: 'Мебель',
+          name: 'Диван',
+          position: const Vec2(200, 130),
+          widthMeters: 1.6,
+          depthMeters: 0.6,
+        );
+        ctrl.docStore.replaceDocument(
+          ProjectDocument(
+            walls: [demoWall],
+            openings: [doorOnDemo],
+            objects: [sofa],
+          ),
+          clearHistory: true,
+          persistNow: false,
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Column(
+                children: [
+                  TopToolbar(controller: ctrl, onOpenTileStudio: () {}),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      child: ValidationPanel(controller: ctrl),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final derived = CadDerivedGeometryCache();
+
+        // Phase: all -> both report the door-furniture collision (1)
+        derived.ensureUpdated(
+          ctrl.docStore.document,
+          ctrl.docStore.revision,
+          phaseFilter: ctrl.uiStore.renovationPhaseFilter,
+        );
+        expect(
+          ctrl.docStore
+              .computeValidationIssues(
+                phaseFilter: ctrl.uiStore.renovationPhaseFilter,
+              )
+              .map((e) => e.id)
+              .toList(),
+          equals(derived.validationIssues.map((e) => e.id).toList()),
+        );
+        expect(find.text('⚠ 1'), findsOneWidget);
+        expect(find.text('Эргономика и ПУЭ (1)'), findsOneWidget);
+
+        // Same-revision phase switch via uiStore invalidates _cachedValidationPhase
+        ctrl.uiStore.setRenovationPhaseFilter(RenovationPhaseFilter.afterFinal);
+        await tester.pump();
+        derived.ensureUpdated(
+          ctrl.docStore.document,
+          ctrl.docStore.revision,
+          phaseFilter: ctrl.uiStore.renovationPhaseFilter,
+        );
+        expect(
+          ctrl.docStore.computeValidationIssues(
+            phaseFilter: ctrl.uiStore.renovationPhaseFilter,
+          ),
+          isEmpty,
+        );
+        expect(derived.validationIssues, isEmpty);
+        expect(find.text('✓ 0'), findsOneWidget);
+        expect(find.text('Эргономика и ПУЭ (0)'), findsOneWidget);
+
+        // Switching back to beforeExisting on same revision restores the issue
+        ctrl.uiStore.setRenovationPhaseFilter(RenovationPhaseFilter.beforeExisting);
+        await tester.pump();
+        expect(
+          ctrl.docStore.computeValidationIssues(
+            phaseFilter: RenovationPhaseFilter.beforeExisting,
+          ),
+          hasLength(1),
+        );
+        expect(find.text('⚠ 1'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Cad2DCanvas snapping, opening placement, and electrical placement/drag ignore phase-hidden walls under afterFinal',
+      (tester) async {
+        final ctrl = AppController();
+        addTearDown(ctrl.dispose);
+
+        final demoWall = Wall(
+          const Vec2(100, 100),
+          const Vec2(300, 100),
+          thicknessCm: 16,
+          status: RenovationStatus.demolish,
+        );
+        final freeSocket = ElectricalItem(
+          type: ElectricalType.socket,
+          subType: 'socket_220',
+          name: 'Розетка',
+          position: const Vec2(200, 220),
+        );
+        ctrl.docStore.replaceDocument(
+          ProjectDocument(
+            walls: [demoWall],
+            electricalItems: [freeSocket],
+            snapSettings: CadSnapSettings(
+              snapToGrid: false,
+              snapToEndpoints: true,
+              snapToWallLines: true,
+              snapToWallFaces: true,
+              snapAlignmentLines: false,
+              snapOrtho90: false,
+            ),
+          ),
+          clearHistory: true,
+          persistNow: false,
+        );
+        ctrl.viewportStore.set2DTransform(offset: Offset.zero, scale: 1.0);
+        ctrl.setRenovationPhaseFilter(RenovationPhaseFilter.afterFinal);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 600,
+                height: 400,
+                child: Cad2DCanvas(controller: ctrl),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        // 1. Electrical tap placement near hidden demoWall must NOT snap hostWallId to demoWall
+        ctrl.uiStore.setSelectedTool(EditorTool.overview);
+        ctrl.uiStore.setPendingElectricalPreset((
+          type: ElectricalType.socket,
+          subType: 'socket_220',
+          name: 'Розетка 220В',
+          defaultHeightMm: 300.0,
+        ));
+        await tester.tapAt(const Offset(180, 118));
+        await tester.pump();
+        expect(ctrl.docStore.document.electricalItems, hasLength(2));
+        expect(ctrl.docStore.document.electricalItems.last.hostWallId, isNull);
+
+        // 2. Dragging existing socket near hidden demoWall must NOT snap hostWallId to demoWall
+        ctrl.uiStore.setSelectedTool(EditorTool.overview);
+        await tester.dragFrom(const Offset(200, 220), const Offset(0, -102));
+        await tester.pump();
+        expect(freeSocket.hostWallId, isNull);
+
+        // 3. Placing a door near hidden demoWall must NOT bind hostWallId to demoWall
+        ctrl.uiStore.setPendingDoorPreset(
+          (width: 0.8, height: 2.1, name: 'Дверь'),
+          isCustom: false,
+        );
+        ctrl.uiStore.setSelectedTool(EditorTool.addDoor);
+        await tester.tapAt(const Offset(150, 108));
+        await tester.pump();
+        expect(ctrl.docStore.document.openings, hasLength(1));
+        expect(ctrl.docStore.document.openings.single.hostWallId, isNull);
+
+        // 4. drawWall drag near hidden demoWall endpoint (100,100) must NOT snap start to (100,100)
+        ctrl.uiStore.setSelectedTool(EditorTool.drawWall);
+        await tester.dragFrom(const Offset(108, 108), const Offset(100, 0));
+        await tester.pump();
+        expect(ctrl.docStore.document.walls, hasLength(2));
+        expect(ctrl.docStore.document.walls.last.start.x, closeTo(108.0, 0.5));
+        expect(ctrl.docStore.document.walls.last.start.y, closeTo(108.0, 0.5));
+
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.runAsync(() => PlatformAdapterImpl.flushPendingSavesForTest());
       },
     );
   });
