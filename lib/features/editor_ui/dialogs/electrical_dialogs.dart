@@ -1,0 +1,1080 @@
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+
+import '../../../app/app_controller.dart';
+import '../../../app/ui_interop.dart';
+import '../../../domain/commands/electrical_commands.dart';
+import '../../../domain/models/editor_enums.dart';
+import '../../../domain/models/electrical_item.dart';
+import '../../../domain/models/wall.dart';
+import '../utils/cad_ui_helpers.dart';
+import 'dialog_controller_scope.dart';
+
+void showQuickEditElectricalDistanceDialog(
+  BuildContext context,
+  AppController controller,
+  ElectricalItem item,
+) {
+  final doc = controller.docStore.document;
+  final binding = getElectricalWallBinding(
+    item,
+    doc.walls,
+    controller.viewportStore.canvasScale,
+  );
+  if (binding == null) return;
+
+  final isMm = doc.unitFormat == UnitFormat.millimeters;
+  final double curVal =
+      isMm ? (binding.distCm * 10.0).roundToDouble() : (binding.distCm / 100.0);
+  final String unitSuffix = isMm ? 'мм' : 'м';
+  final String wallLenStr = isMm
+      ? '${(binding.wallLenCm * 10.0).round()} мм'
+      : '${(binding.wallLenCm / 100.0).toStringAsFixed(2)} м';
+  final String cornerName = binding.fromStart ? 'начала стены' : 'конца стены';
+
+  showDialog(
+    context: context,
+    builder: (ctx) => DialogControllerScope(
+      createControllers: () => [
+        TextEditingController(
+          text: isMm ? '${curVal.round()}' : curVal.toStringAsFixed(2),
+        ),
+      ],
+      builder: (ctx, ctrls) {
+        final textCtrl = ctrls[0];
+        final isDark = controller.uiStore.isDarkTheme;
+        final Color textColor =
+            isDark ? Colors.white : const Color(0xFF0F172A);
+        final Color subTextColor =
+            isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+        final Color inputBg =
+            isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
+        final Color inputBorder =
+            isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1);
+
+        void applyDistance(String text) {
+          final val = double.tryParse(text.replaceAll(',', '.').trim());
+          if (val != null && val > 0) {
+            final newDistCm = isMm ? (val / 10.0) : (val * 100.0);
+            setElectricalItemDistanceAlongWall(
+              controller,
+              item,
+              newDistCm,
+              fromStart: binding.fromStart,
+            );
+          }
+          Navigator.pop(ctx);
+        }
+
+        return Dialog(
+          backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(
+              color: isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1),
+            ),
+          ),
+          child: Container(
+            width: 330,
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0D99FF)
+                            .withValues(alpha: isDark ? 0.2 : 0.12),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(
+                        item.type == ElectricalType.socket
+                            ? Icons.power
+                            : (item.type == ElectricalType.switchItem
+                                ? Icons.toggle_on_outlined
+                                : Icons.lightbulb_outline),
+                        size: 20,
+                        color: const Color(0xFF0D99FF),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            item.name,
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 14,
+                              color: textColor,
+                            ),
+                          ),
+                          Text(
+                            'Расстояние от $cornerName',
+                            style: TextStyle(fontSize: 11.5, color: subTextColor),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      icon: Icon(Icons.close, size: 18, color: subTextColor),
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(),
+                      onPressed: () => Navigator.pop(ctx),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'Введите точное расстояние ($unitSuffix):',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: subTextColor,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: textCtrl,
+                        autofocus: true,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: textColor,
+                        ),
+                        decoration: InputDecoration(
+                          suffixText: unitSuffix,
+                          suffixStyle: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.bold,
+                            color: subTextColor,
+                          ),
+                          isDense: true,
+                          filled: true,
+                          fillColor: inputBg,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 12,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            borderSide: BorderSide(color: inputBorder),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            borderSide: BorderSide(color: inputBorder),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            borderSide: const BorderSide(
+                              color: Color(0xFF0D99FF),
+                              width: 2,
+                            ),
+                          ),
+                        ),
+                        onSubmitted: applyDistance,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    for (final delta in isMm
+                        ? [-100.0, -50.0, 50.0, 100.0]
+                        : [-0.1, -0.05, 0.05, 0.1])
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 2),
+                          child: OutlinedButton(
+                            style: OutlinedButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: EdgeInsets.zero,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                            ),
+                            onPressed: () {
+                              final cur = double.tryParse(
+                                    textCtrl.text.replaceAll(',', '.').trim(),
+                                  ) ??
+                                  curVal;
+                              final next = math.max(0.0, cur + delta);
+                              textCtrl.text = isMm
+                                  ? '${next.round()}'
+                                  : next.toStringAsFixed(2);
+                            },
+                            child: Text(
+                              '${delta > 0 ? '+' : ''}${isMm ? delta.round() : delta}',
+                              style: const TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Text(
+                      'Длина стены: $wallLenStr',
+                      style: TextStyle(fontSize: 11, color: subTextColor),
+                    ),
+                    const Spacer(),
+                    FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF0D99FF),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 10,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      ),
+                      onPressed: () => applyDistance(textCtrl.text),
+                      child: const Text(
+                        'Применить',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    ),
+  );
+}
+
+void showQuickEditLightDistanceDialog(
+  BuildContext context,
+  AppController controller,
+  ElectricalItem item,
+  ({Wall wall, Offset proj, double distCm}) wInfo,
+) {
+  final doc = controller.docStore.document;
+  final isMm = doc.unitFormat == UnitFormat.millimeters;
+  final double curVal =
+      isMm ? (wInfo.distCm * 10.0).roundToDouble() : (wInfo.distCm / 100.0);
+  final String unitSuffix = isMm ? 'мм' : 'м';
+
+  showDialog(
+    context: context,
+    builder: (ctx) => DialogControllerScope(
+      createControllers: () => [
+        TextEditingController(
+          text: isMm ? '${curVal.round()}' : curVal.toStringAsFixed(2),
+        ),
+      ],
+      builder: (ctx, ctrls) {
+        final textCtrl = ctrls[0];
+        final isDark = controller.uiStore.isDarkTheme;
+        final Color textColor =
+            isDark ? Colors.white : const Color(0xFF0F172A);
+        final Color subTextColor =
+            isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+        final Color inputBg =
+            isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
+        final Color inputBorder =
+            isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1);
+
+        void applyDistance(String text) {
+          final val = double.tryParse(text.replaceAll(',', '.').trim());
+          if (val != null && val > 0) {
+            final newDistCm = isMm ? (val / 10.0) : (val * 100.0);
+            final vec = item.position.toOffset - wInfo.proj;
+            final curD = vec.distance;
+            if (curD > 0.001) {
+              final dir = vec / curD;
+              final halfThick = wInfo.wall.thicknessCm / 2.0;
+              final newPos = wInfo.proj + dir * (newDistCm + halfThick);
+              controller.docStore.execute(
+                MoveElectricalCommand(
+                  itemId: item.id,
+                  newPosition: newPos.toVec2,
+                  newRotationDeg: item.rotationDeg,
+                  newHostWallId: item.hostWallId,
+                  newTAlongWall: item.tAlongWall,
+                  newSideSign: item.sideSign,
+                ),
+              );
+            }
+          }
+          Navigator.pop(ctx);
+        }
+
+        return Dialog(
+          backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(
+              color: isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1),
+            ),
+          ),
+          child: Container(
+            width: 330,
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0D99FF)
+                            .withValues(alpha: isDark ? 0.2 : 0.12),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(
+                        Icons.lightbulb_outline,
+                        size: 20,
+                        color: Color(0xFF0D99FF),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            item.name,
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 14,
+                              color: textColor,
+                            ),
+                          ),
+                          Text(
+                            'Расстояние от светильника до стены',
+                            style: TextStyle(fontSize: 11.5, color: subTextColor),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      icon: Icon(Icons.close, size: 18, color: subTextColor),
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(),
+                      onPressed: () => Navigator.pop(ctx),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'Введите точное расстояние ($unitSuffix):',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: subTextColor,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: textCtrl,
+                  autofocus: true,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: textColor,
+                  ),
+                  decoration: InputDecoration(
+                    suffixText: unitSuffix,
+                    suffixStyle: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                      color: subTextColor,
+                    ),
+                    isDense: true,
+                    filled: true,
+                    fillColor: inputBg,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 12,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide: BorderSide(color: inputBorder),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide: BorderSide(color: inputBorder),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide: const BorderSide(
+                        color: Color(0xFF0D99FF),
+                        width: 2,
+                      ),
+                    ),
+                  ),
+                  onSubmitted: applyDistance,
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    for (final delta in isMm
+                        ? [-100.0, -50.0, 50.0, 100.0]
+                        : [-0.1, -0.05, 0.05, 0.1])
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 2),
+                          child: OutlinedButton(
+                            style: OutlinedButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: EdgeInsets.zero,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                            ),
+                            onPressed: () {
+                              final cur = double.tryParse(
+                                    textCtrl.text.replaceAll(',', '.').trim(),
+                                  ) ??
+                                  curVal;
+                              final next = math.max(0.0, cur + delta);
+                              textCtrl.text = isMm
+                                  ? '${next.round()}'
+                                  : next.toStringAsFixed(2);
+                            },
+                            child: Text(
+                              '${delta > 0 ? '+' : ''}${isMm ? delta.round() : delta}',
+                              style: const TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF0D99FF),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 10,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      ),
+                      onPressed: () => applyDistance(textCtrl.text),
+                      child: const Text(
+                        'Применить',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    ),
+  );
+}
+
+void showElectricalItemConfigDialog(
+  BuildContext context,
+  AppController controller,
+  ElectricalItem item,
+) {
+  final doc = controller.docStore.document;
+  final isMm = doc.unitFormat == UnitFormat.millimeters;
+  final unitSuffix = isMm ? 'мм' : 'м';
+  final binding = getElectricalWallBinding(
+    item,
+    doc.walls,
+    controller.viewportStore.canvasScale,
+  );
+
+  double initialDist = 0.0;
+  if (binding != null) {
+    initialDist =
+        isMm ? (binding.distCm * 10.0).roundToDouble() : (binding.distCm / 100.0);
+  }
+  bool tempShowLabel = item.showLabel;
+
+  showDialog(
+    context: context,
+    builder: (ctx) => DialogControllerScope(
+      createControllers: () => [
+        TextEditingController(text: item.groupLabel),
+        TextEditingController(text: '${item.heightFromFloorMm.round()}'),
+        TextEditingController(
+          text: binding != null
+              ? (isMm ? '${initialDist.round()}' : initialDist.toStringAsFixed(2))
+              : '',
+        ),
+      ],
+      builder: (ctx, ctrls) {
+        final groupCtrl = ctrls[0];
+        final heightCtrl = ctrls[1];
+        final distCtrl = ctrls[2];
+        return StatefulBuilder(
+          builder: (ctx, setDlgState) {
+            final isDark = controller.uiStore.isDarkTheme;
+            final Color textColor =
+                isDark ? Colors.white : const Color(0xFF0F172A);
+            final Color subTextColor =
+                isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+            final Color labelColor =
+                isDark ? const Color(0xFFE2E8F0) : const Color(0xFF1E293B);
+            final Color inputBg =
+                isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
+            final Color inputBorder =
+                isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1);
+
+            return Dialog(
+              backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: BorderSide(
+                  color: isDark
+                      ? const Color(0xFF334155)
+                      : const Color(0xFFCBD5E1),
+                ),
+              ),
+              insetPadding:
+                  const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+              child: Container(
+                width: 380,
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF0D99FF)
+                                .withValues(alpha: isDark ? 0.2 : 0.12),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Icon(
+                            item.type == ElectricalType.socket
+                                ? Icons.power
+                                : (item.type == ElectricalType.switchItem
+                                    ? Icons.toggle_on_outlined
+                                    : Icons.lightbulb_outline),
+                            size: 22,
+                            color: const Color(0xFF0D99FF),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                item.name,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 15,
+                                  color: textColor,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                item.type == ElectricalType.light
+                                    ? 'Потолочный светильник'
+                                    : (item.type == ElectricalType.socket
+                                        ? 'Розетка'
+                                        : 'Выключатель'),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: subTextColor,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          icon: Icon(
+                            Icons.close,
+                            size: 20,
+                            color: subTextColor,
+                          ),
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(),
+                          onPressed: () => Navigator.pop(ctx),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    Divider(
+                      color: isDark
+                          ? const Color(0xFF334155)
+                          : const Color(0xFFE2E8F0),
+                      height: 1,
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      'Группа электрики / Назначение:',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 12.5,
+                        color: labelColor,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: groupCtrl,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: textColor,
+                        fontWeight: FontWeight.w500,
+                      ),
+                      decoration: InputDecoration(
+                        hintText: 'например: кухня, ТВ, рабочая зона...',
+                        hintStyle: TextStyle(
+                          fontSize: 12,
+                          color: subTextColor.withValues(alpha: 0.8),
+                        ),
+                        isDense: true,
+                        filled: true,
+                        fillColor: inputBg,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(8),
+                          borderSide: BorderSide(color: inputBorder),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(8),
+                          borderSide: BorderSide(color: inputBorder),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(8),
+                          borderSide: const BorderSide(
+                            color: Color(0xFF0D99FF),
+                            width: 1.5,
+                          ),
+                        ),
+                      ),
+                      onChanged: (val) {
+                        controller.docStore.execute(
+                          UpdateElectricalCommand(
+                            itemId: item.id,
+                            groupLabel: val.trim(),
+                            mergeKey: 'elec_group_${item.id}',
+                          ),
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    CheckboxListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      activeColor: const Color(0xFF0D99FF),
+                      checkColor: Colors.white,
+                      title: Text(
+                        'Показать подпись над компонентом',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w500,
+                          color: textColor,
+                        ),
+                      ),
+                      value: tempShowLabel,
+                      onChanged: (val) {
+                        final next = val ?? true;
+                        setDlgState(() => tempShowLabel = next);
+                        controller.docStore.execute(
+                          UpdateElectricalCommand(
+                            itemId: item.id,
+                            showLabel: next,
+                          ),
+                        );
+                      },
+                    ),
+                    if (item.type != ElectricalType.light &&
+                        binding != null) ...[
+                      const SizedBox(height: 8),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Расстояние от угла стены:',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 12.5,
+                              color: labelColor,
+                            ),
+                          ),
+                          Text(
+                            binding.fromStart
+                                ? '(от начала стены)'
+                                : '(от конца стены)',
+                            style: TextStyle(fontSize: 11, color: subTextColor),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          IconButton(
+                            icon: Icon(
+                              Icons.remove_circle_outline,
+                              size: 22,
+                              color: subTextColor,
+                            ),
+                            onPressed: () {
+                              final cur = double.tryParse(
+                                    distCtrl.text.replaceAll(',', '.').trim(),
+                                  ) ??
+                                  initialDist;
+                              final step = isMm ? 50.0 : 0.05;
+                              final next =
+                                  math.max(isMm ? 50.0 : 0.05, cur - step);
+                              distCtrl.text = isMm
+                                  ? '${next.round()}'
+                                  : next.toStringAsFixed(2);
+                              final newDistCm =
+                                  isMm ? (next / 10.0) : (next * 100.0);
+                              setElectricalItemDistanceAlongWall(
+                                controller,
+                                item,
+                                newDistCm,
+                                fromStart: binding.fromStart,
+                              );
+                              setDlgState(() {});
+                            },
+                          ),
+                          Expanded(
+                            child: TextField(
+                              controller: distCtrl,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                decimal: true,
+                              ),
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13,
+                                color: textColor,
+                              ),
+                              decoration: InputDecoration(
+                                suffixText: unitSuffix,
+                                suffixStyle: TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  color: subTextColor,
+                                  fontSize: 12,
+                                ),
+                                isDense: true,
+                                filled: true,
+                                fillColor: inputBg,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 8,
+                                ),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                  borderSide: BorderSide(color: inputBorder),
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                  borderSide: BorderSide(color: inputBorder),
+                                ),
+                                focusedBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                  borderSide: const BorderSide(
+                                    color: Color(0xFF0D99FF),
+                                    width: 1.5,
+                                  ),
+                                ),
+                              ),
+                              onSubmitted: (val) {
+                                final d = double.tryParse(
+                                  val.replaceAll(',', '.').trim(),
+                                );
+                                if (d != null && d > 0) {
+                                  final newDistCm =
+                                      isMm ? (d / 10.0) : (d * 100.0);
+                                  setElectricalItemDistanceAlongWall(
+                                    controller,
+                                    item,
+                                    newDistCm,
+                                    fromStart: binding.fromStart,
+                                  );
+                                  setDlgState(() {});
+                                }
+                              },
+                            ),
+                          ),
+                          IconButton(
+                            icon: Icon(
+                              Icons.add_circle_outline,
+                              size: 22,
+                              color: subTextColor,
+                            ),
+                            onPressed: () {
+                              final cur = double.tryParse(
+                                    distCtrl.text.replaceAll(',', '.').trim(),
+                                  ) ??
+                                  initialDist;
+                              final step = isMm ? 50.0 : 0.05;
+                              final next = cur + step;
+                              distCtrl.text = isMm
+                                  ? '${next.round()}'
+                                  : next.toStringAsFixed(2);
+                              final newDistCm =
+                                  isMm ? (next / 10.0) : (next * 100.0);
+                              setElectricalItemDistanceAlongWall(
+                                controller,
+                                item,
+                                newDistCm,
+                                fromStart: binding.fromStart,
+                              );
+                              setDlgState(() {});
+                            },
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Высота от пола:',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 12.5,
+                              color: labelColor,
+                            ),
+                          ),
+                          SizedBox(
+                            width: 110,
+                            child: TextField(
+                              controller: heightCtrl,
+                              keyboardType: TextInputType.number,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13,
+                                color: textColor,
+                              ),
+                              decoration: InputDecoration(
+                                suffixText: 'мм',
+                                suffixStyle: TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  color: subTextColor,
+                                  fontSize: 12,
+                                ),
+                                isDense: true,
+                                filled: true,
+                                fillColor: inputBg,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 8,
+                                ),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                  borderSide: BorderSide(color: inputBorder),
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                  borderSide: BorderSide(color: inputBorder),
+                                ),
+                                focusedBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                  borderSide: const BorderSide(
+                                    color: Color(0xFF0D99FF),
+                                    width: 1.5,
+                                  ),
+                                ),
+                              ),
+                              onSubmitted: (val) {
+                                final h = double.tryParse(val);
+                                if (h != null && h >= 0) {
+                                  controller.docStore.execute(
+                                    UpdateElectricalCommand(
+                                      itemId: item.id,
+                                      heightFromFloorMm: h,
+                                    ),
+                                  );
+                                }
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    if (item.type == ElectricalType.light) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: inputBg,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: inputBorder),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Привязка к ближайшим стенам:',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 12,
+                                color: textColor,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            ...findNearestWallsForLightOnWalls(
+                              item.position.toOffset,
+                              doc.walls,
+                            ).map((wInfo) {
+                              final distM = wInfo.distCm / 100.0;
+                              final distStr =
+                                  doc.unitFormat == UnitFormat.millimeters
+                                      ? '${(distM * 1000).round()} мм'
+                                      : '${distM.toStringAsFixed(2)} м';
+                              return Padding(
+                                padding: const EdgeInsets.only(top: 3),
+                                child: Text(
+                                  '• До стены: $distStr',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: subTextColor,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              );
+                            }),
+                          ],
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 18),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        TextButton.icon(
+                          style: TextButton.styleFrom(
+                            foregroundColor: const Color(0xFFEF4444),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                          ),
+                          icon: const Icon(Icons.delete_outline, size: 18),
+                          label: const Text(
+                            'Удалить',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          onPressed: () {
+                            controller.docStore.execute(
+                              DeleteElectricalCommand({item.id}),
+                            );
+                            controller.selectionStore
+                                .clearAll(keepBoundaryZone: true);
+                            Navigator.pop(ctx);
+                          },
+                        ),
+                        FilledButton(
+                          onPressed: () {
+                            if (binding != null) {
+                              final d = double.tryParse(
+                                distCtrl.text.replaceAll(',', '.').trim(),
+                              );
+                              if (d != null && d > 0) {
+                                final newDistCm =
+                                    isMm ? (d / 10.0) : (d * 100.0);
+                                setElectricalItemDistanceAlongWall(
+                                  controller,
+                                  item,
+                                  newDistCm,
+                                  fromStart: binding.fromStart,
+                                );
+                              }
+                            }
+                            final h = double.tryParse(
+                              heightCtrl.text.replaceAll(',', '.').trim(),
+                            );
+                            if (h != null &&
+                                h >= 0 &&
+                                h != item.heightFromFloorMm) {
+                              controller.docStore.execute(
+                                UpdateElectricalCommand(
+                                  itemId: item.id,
+                                  heightFromFloorMm: h,
+                                ),
+                              );
+                            }
+                            Navigator.pop(ctx);
+                          },
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFF0D99FF),
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 24,
+                              vertical: 12,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                          ),
+                          child: const Text(
+                            'Готово',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    ),
+  );
+}

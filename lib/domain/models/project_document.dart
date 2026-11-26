@@ -1,0 +1,196 @@
+import 'package:uuid/uuid.dart';
+import '../../core/geometry/wall_graph.dart';
+import 'constructive_element.dart';
+import 'dimension_line.dart';
+import 'editor_enums.dart';
+import 'electrical_item.dart';
+import 'interior_object.dart';
+import 'room_zone.dart';
+import 'snap_settings.dart';
+import 'underlay_config.dart';
+import 'wall.dart';
+import 'wall_opening.dart';
+
+class ProjectDocument {
+  static const int currentSchemaVersion = 6;
+  static const Uuid _uuid = Uuid();
+
+  int schemaVersion;
+  String projectId;
+  DateTime modifiedAt;
+  double wallHeightMeters;
+  UnitFormat unitFormat;
+  CadSnapSettings snapSettings;
+  LayerVisibilitySettings layerSettings;
+  UnderlayConfig? underlay;
+  RenovationPhaseFilter renovationPhaseFilter;
+
+  final List<Wall> walls;
+  final List<RoomZone> zones;
+  final List<WallOpening> openings;
+  final List<InteriorObject> objects;
+  final List<ElectricalItem> electricalItems;
+  final List<CustomDimensionLine> customDimensions;
+  final List<ConstructiveElement> constructiveElements;
+
+  ProjectDocument({
+    this.schemaVersion = currentSchemaVersion,
+    String? projectId,
+    DateTime? modifiedAt,
+    this.wallHeightMeters = 2.70,
+    this.unitFormat = UnitFormat.millimeters,
+    CadSnapSettings? snapSettings,
+    LayerVisibilitySettings? layerSettings,
+    this.underlay,
+    this.renovationPhaseFilter = RenovationPhaseFilter.all,
+    List<Wall>? walls,
+    List<RoomZone>? zones,
+    List<WallOpening>? openings,
+    List<InteriorObject>? objects,
+    List<ElectricalItem>? electricalItems,
+    List<CustomDimensionLine>? customDimensions,
+    List<ConstructiveElement>? constructiveElements,
+  })  : projectId = (projectId != null && projectId.isNotEmpty)
+            ? projectId
+            : _uuid.v4(),
+        modifiedAt = modifiedAt ?? DateTime.now().toUtc(),
+        snapSettings = snapSettings ?? CadSnapSettings(),
+        layerSettings = layerSettings ?? LayerVisibilitySettings(),
+        walls = walls ?? [],
+        zones = zones ?? [],
+        openings = openings ?? [],
+        objects = objects ?? [],
+        electricalItems = electricalItems ?? [],
+        customDimensions = customDimensions ?? [],
+        constructiveElements = constructiveElements ?? [];
+
+  Wall? wallById(String id) {
+    for (final w in walls) {
+      if (w.id == id) return w;
+    }
+    return null;
+  }
+
+  ConstructiveElement? constructiveById(String id) {
+    for (final c in constructiveElements) {
+      if (c.id == id) return c;
+    }
+    return null;
+  }
+
+  void touch() {
+    modifiedAt = DateTime.now().toUtc();
+  }
+
+  /// Pure geometric rebuild of auto-zones from [walls] and [constructiveElements]
+  /// without persistence side effects.
+  void rebuildAutoZones({RenovationPhaseFilter? phaseOverride}) {
+    final activePhase = phaseOverride ?? renovationPhaseFilter;
+    final oldById = {for (final z in zones) z.id: z};
+    final visibleWalls = walls
+        .where((w) => isStatusVisibleInPhase(w.status, activePhase))
+        .map((w) => w.toGeo())
+        .toList();
+    final visibleConstructives = constructiveElements
+        .where(
+          (c) =>
+              c.subtractsFloorArea &&
+              isStatusVisibleInPhase(c.status, activePhase),
+        )
+        .map((c) => c.toGeo())
+        .toList();
+
+    final detected = WallGraph.rebuildAutoZones(
+      walls: visibleWalls,
+      existingSeeds: zones.map((z) => z.toSeed()).toList(),
+      constructives: visibleConstructives,
+    );
+
+    final rebuilt = <RoomZone>[];
+    for (final d in detected) {
+      final old = d.matchedSeedId != null ? oldById[d.matchedSeedId] : null;
+      if (old != null) {
+        if (old.isManuallyAdjusted || d.isManuallyAdjusted) {
+          rebuilt.add(old);
+          continue;
+        }
+        old.name = d.name;
+        old.boundaryWallIds = List<String>.from(d.boundaryWallIds);
+        old.polygon = List.from(d.polygon);
+        old.netFloorPolygon = List.from(d.netFloorPolygon);
+        old.holes = [for (final h in d.holes) List.from(h)];
+        old.isOpenContour = d.isOpenContour;
+        rebuilt.add(old);
+      } else {
+        rebuilt.add(
+          RoomZone(
+            id: d.id,
+            name: d.name,
+            boundaryWallIds: d.boundaryWallIds,
+            polygon: d.polygon,
+            netFloorPolygon: d.netFloorPolygon,
+            holes: d.holes,
+            colorArgb: d.colorArgb,
+            isManuallyAdjusted: d.isManuallyAdjusted,
+            isOpenContour: d.isOpenContour,
+          ),
+        );
+      }
+    }
+
+    zones
+      ..clear()
+      ..addAll(rebuilt);
+  }
+
+  ProjectDocument clone() => ProjectDocument(
+        schemaVersion: schemaVersion,
+        projectId: projectId,
+        modifiedAt: modifiedAt,
+        wallHeightMeters: wallHeightMeters,
+        unitFormat: unitFormat,
+        snapSettings: snapSettings.clone(),
+        layerSettings: layerSettings.clone(),
+        underlay: underlay?.clone(),
+        renovationPhaseFilter: renovationPhaseFilter,
+        walls: walls.map((w) => w.clone()).toList(),
+        zones: zones.map((z) => z.clone()).toList(),
+        openings: openings.map((o) => o.clone()).toList(),
+        objects: objects.map((o) => o.clone()).toList(),
+        electricalItems: electricalItems.map((e) => e.clone()).toList(),
+        customDimensions: customDimensions.map((d) => d.clone()).toList(),
+        constructiveElements:
+            constructiveElements.map((c) => c.clone()).toList(),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'schemaVersion': schemaVersion,
+        'version': schemaVersion,
+        'projectId': projectId,
+        'modifiedAt': modifiedAt.toIso8601String(),
+        'wallHeight': wallHeightMeters,
+        'unit': unitFormat.name,
+        'showFurniture': layerSettings.showFurnitureLayer,
+        'showElectrical': layerSettings.showElectricalLayer,
+        'showDimensions': layerSettings.showDimensionsLayer,
+        'showZones': layerSettings.showZonesLayer,
+        'settings': {
+          'wallHeightMeters': wallHeightMeters,
+          'unit': unitFormat.name,
+          'snap': snapSettings.toJson(),
+          'layers': layerSettings.toJson(),
+          if (renovationPhaseFilter != RenovationPhaseFilter.all)
+            'phase': renovationPhaseFilter.name,
+        },
+        if (underlay != null) 'underlay': underlay!.toJson(),
+        'walls': walls.map((w) => w.toJson()).toList(),
+        'zones': zones.map((z) => z.toJson()).toList(),
+        'openings': openings.map((o) => o.toJson()).toList(),
+        'objects': objects.map((o) => o.toJson()).toList(),
+        'dimensions': customDimensions.map((d) => d.toJson()).toList(),
+        'electrical': electricalItems.map((e) => e.toJson()).toList(),
+        if (constructiveElements.isNotEmpty)
+          'constructives':
+              constructiveElements.map((c) => c.toJson()).toList(),
+      };
+}
