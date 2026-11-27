@@ -390,6 +390,43 @@ class TopToolbar extends StatelessWidget {
                           controller.uiStore.toggleDarkTheme(isDarkThemeNotifier),
                     ),
                     if (!is3DMode) ...[
+                      IconButton(
+                        tooltip: controller.uiStore.showClearanceRadar
+                            ? 'Радар эргономики ВКЛ (проходы к стенам)'
+                            : 'Радар эргономики ВЫКЛ (клик — включить светофор отступов)',
+                        icon: Icon(
+                          Icons.radar_rounded,
+                          color: controller.uiStore.showClearanceRadar
+                              ? const Color(0xFF10B981)
+                              : (isDark ? Colors.white54 : const Color(0xFF64748B)),
+                          size: 19,
+                        ),
+                        onPressed: () => controller.uiStore.toggleClearanceRadar(),
+                      ),
+                    ],
+                    if (is3DMode) ...[
+                      IconButton(
+                        tooltip: controller.uiStore.is3DNightMode
+                            ? 'Режим 3D: Ночь (22:00) — клик для Дня'
+                            : 'Режим 3D: День (14:00) — клик для Ночи',
+                        icon: Icon(
+                          controller.uiStore.is3DNightMode
+                              ? Icons.nightlight_round
+                              : Icons.wb_sunny_rounded,
+                          color: controller.uiStore.is3DNightMode
+                              ? Colors.indigoAccent
+                              : Colors.amber,
+                          size: 19,
+                        ),
+                        onPressed: () {
+                          controller.uiStore.toggle3DNightMode();
+                          controller.docStore.document.sunTimeHours =
+                              controller.uiStore.is3DNightMode ? 22.0 : 14.0;
+                          controller.docStore.mutateAndBump(persistNow: false);
+                        },
+                      ),
+                    ],
+                    if (!is3DMode) ...[
                       _divider(isDark),
                       if (onOpenCommandPalette != null)
                         IconButton(

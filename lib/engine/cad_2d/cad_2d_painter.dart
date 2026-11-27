@@ -1245,16 +1245,18 @@ class Cad2DPainter extends CustomPainter {
         tp.paint(canvas, Offset(-tp.width / 2, -tp.height / 2));
         canvas.restore();
 
-        if (layers.showDimensionsLayer && selectedObject?.id == obj.id) {
+        final bool showRadar = uiChromeStore.showClearanceRadar;
+        if (layers.showDimensionsLayer && (selectedObject?.id == obj.id || showRadar)) {
           DimensionPainter.paintFurnitureClearances(
             canvas,
             obj,
             visibleWalls,
             canvasScale,
             doc.unitFormat,
-            true,
+            selectedObject?.id == obj.id,
             textCache,
             precomputedDists: derived.furnitureClearances[obj.id],
+            radarMode: showRadar,
           );
         }
       }

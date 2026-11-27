@@ -88,6 +88,7 @@ abstract final class PdfExporter {
     Map<String, String> textureLabels = const {},
     PdfFontBundle? fonts,
     DateTime? exportDate,
+    bool includeCoverPage = false,
   }) async {
     final resolvedFonts = fonts ?? await loadDefaultFonts();
     final dateStr = _formatDate(exportDate ?? DateTime.now());
@@ -217,13 +218,138 @@ abstract final class PdfExporter {
     final bool hasEngineeringSheet =
         doc.engineeringItems.isNotEmpty || doc.heatedFloorZones.isNotEmpty;
 
-    // Pages 1..4 + Page 5 (Floor overview) + Annexes + tileSheets + [Engineering] + Page Final (Estimate)
-    final totalSheets = 6 +
+    // Pages: [Cover Sheet (0)] + Pages 1..4 + Page 5 (Floor overview) + Annexes + tileSheets + [Engineering] + Page Final (Estimate)
+    final totalSheets = (includeCoverPage ? 1 : 0) +
+        6 +
         extraExplPages +
         extraFloorPages +
         tileSheets.length +
         (hasEngineeringSheet ? 1 : 0);
     int sheetNum = 1;
+
+    // ------------------------------------------------------------------
+    // PAGE 0: ТИТУЛЬНЫЙ ЛИСТ / ОБЛОЖКА ДИЗАЙН-ПРОЕКТА (ОПЦИОНАЛЬНО)
+    // ------------------------------------------------------------------
+    if (includeCoverPage) {
+      final totalLivingArea = doc.zones.fold<double>(0.0, (s, z) => s + z.areaSqM);
+      pdf.addPage(
+        pw.Page(
+          pageFormat: PdfPageFormat.a4.landscape,
+          margin: const pw.EdgeInsets.all(16 * PdfPageFormat.mm),
+          build: (ctx) {
+            return pw.Container(
+              decoration: pw.BoxDecoration(
+                border: pw.Border.all(color: PdfColors.blueGrey800, width: 2.0),
+                color: PdfColors.white,
+              ),
+              padding: const pw.EdgeInsets.all(24 * PdfPageFormat.mm),
+              child: pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Row(
+                    mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                    children: [
+                      pw.Text(
+                        'ДИЗАЙН-ПРОЕКТ ИНТЕРЬЕРА',
+                        style: pw.TextStyle(
+                          fontSize: 14,
+                          fontWeight: pw.FontWeight.bold,
+                          color: PdfColors.blueGrey700,
+                          letterSpacing: 2.0,
+                        ),
+                      ),
+                      pw.Text(
+                        'СТАДИЯ $stage',
+                        style: pw.TextStyle(
+                          fontSize: 12,
+                          fontWeight: pw.FontWeight.bold,
+                          color: PdfColors.blueGrey500,
+                        ),
+                      ),
+                    ],
+                  ),
+                  pw.SizedBox(height: 18),
+                  pw.Container(height: 2, color: PdfColors.blueGrey800),
+                  pw.Spacer(),
+                  pw.Text(
+                    projectName,
+                    style: pw.TextStyle(
+                      fontSize: 28,
+                      fontWeight: pw.FontWeight.bold,
+                      color: PdfColors.blueGrey900,
+                    ),
+                  ),
+                  pw.SizedBox(height: 10),
+                  pw.Text(
+                    'Архитектурно-планировочные решения • Электрика • Инженерия • Ведомость материалов',
+                    style: const pw.TextStyle(
+                      fontSize: 12,
+                      color: PdfColors.blueGrey700,
+                    ),
+                  ),
+                  pw.SizedBox(height: 16),
+                  pw.Container(
+                    padding: const pw.EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    decoration: pw.BoxDecoration(
+                      color: PdfColors.blueGrey50,
+                      borderRadius: const pw.BorderRadius.all(pw.Radius.circular(4)),
+                      border: pw.Border.all(color: PdfColors.blueGrey200, width: 0.8),
+                    ),
+                    child: pw.Row(
+                      mainAxisSize: pw.MainAxisSize.min,
+                      children: [
+                        pw.Text(
+                          'Общая площадь: ',
+                          style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: PdfColors.blueGrey800),
+                        ),
+                        pw.Text(
+                          '${totalLivingArea.toStringAsFixed(2)} м²',
+                          style: const pw.TextStyle(fontSize: 11, color: PdfColors.blueGrey700),
+                        ),
+                        pw.SizedBox(width: 20),
+                        pw.Text(
+                          'Помещений: ',
+                          style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: PdfColors.blueGrey800),
+                        ),
+                        pw.Text(
+                          '${doc.zones.length}',
+                          style: const pw.TextStyle(fontSize: 11, color: PdfColors.blueGrey700),
+                        ),
+                        pw.SizedBox(width: 20),
+                        pw.Text(
+                          'Листов в альбоме: ',
+                          style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: PdfColors.blueGrey800),
+                        ),
+                        pw.Text(
+                          '$totalSheets',
+                          style: const pw.TextStyle(fontSize: 11, color: PdfColors.blueGrey700),
+                        ),
+                      ],
+                    ),
+                  ),
+                  pw.Spacer(),
+                  pw.Container(height: 1, color: PdfColors.blueGrey300),
+                  pw.SizedBox(height: 12),
+                  pw.Row(
+                    mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                    children: [
+                      pw.Text(
+                        'floor_plan_lab CAD Pro • Экспорт дизайн-альбома',
+                        style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey600),
+                      ),
+                      pw.Text(
+                        dateStr,
+                        style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey600),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      );
+    }
 
     // ------------------------------------------------------------------
     // PAGE 1: ОБМЕРНЫЙ ПЛАН («В СВЕТУ») + ЭКСПЛИКАЦИЯ

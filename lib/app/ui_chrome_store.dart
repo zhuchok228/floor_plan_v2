@@ -59,6 +59,15 @@ class UiChromeStore extends ChangeNotifier {
   Offset? underlayCalibPointBWorld;
   bool isMovingUnderlay = false;
 
+  // ── Ergonomic Clearance Radar ───────────────────────────────────────────────
+  /// When true: clearance lines/badges are drawn for every visible furniture
+  /// object (not just the selected one) with traffic-light colour coding.
+  bool showClearanceRadar = false;
+
+  // ── 3D Day / Night lighting ─────────────────────────────────────────────────
+  /// Quick toggle: false = daytime (sunTimeHours → 14.0), true = night (→ 22.0)
+  bool is3DNightMode = false;
+
   WindowPreset? pendingWindowPreset;
   DoorPreset? pendingDoorPreset;
   bool isCustomDoorSelected = false;
@@ -385,6 +394,18 @@ class UiChromeStore extends ChangeNotifier {
   void setPendingDoorPreset(DoorPreset? preset, {required bool isCustom}) {
     pendingDoorPreset = preset;
     isCustomDoorSelected = isCustom;
+    _version++;
+    notifyListeners();
+  }
+
+  void toggleClearanceRadar() {
+    showClearanceRadar = !showClearanceRadar;
+    _version++;
+    notifyListeners();
+  }
+
+  void toggle3DNightMode() {
+    is3DNightMode = !is3DNightMode;
     _version++;
     notifyListeners();
   }

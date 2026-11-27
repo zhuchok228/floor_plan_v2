@@ -213,6 +213,15 @@ abstract final class DimensionPainter {
     );
   }
 
+  /// Returns traffic-light color for a clearance distance.
+  /// green ≥ 0.70 m, yellow 0.50–0.70 m, red < 0.50 m.
+  static Color _clearanceColor(double? distM) {
+    if (distM == null) return const Color(0xFF64748B);
+    if (distM >= 0.70) return const Color(0xFF059669); // green
+    if (distM >= 0.50) return const Color(0xFFD97706); // amber
+    return const Color(0xFFDC2626); // red
+  }
+
   static void paintFurnitureClearances(
     Canvas canvas,
     InteriorObject obj,
@@ -222,6 +231,9 @@ abstract final class DimensionPainter {
     bool isSelected,
     CadTextPainterCache textCache, {
     FurnitureWallDistances? precomputedDists,
+    /// When true (Clearance Radar mode) always draw all 4 directions with
+    /// traffic-light colour coding regardless of selection state.
+    bool radarMode = false,
   }) {
     final dists = precomputedDists ??
         ClearanceOps.computeFurnitureWallDistances(
@@ -231,14 +243,27 @@ abstract final class DimensionPainter {
     final halfW = dists.halfExtentXCm;
     final halfD = dists.halfExtentYCm;
 
+    // In radar mode use traffic-light colour per direction; otherwise monochrome.
+    Color resolveDirColor(double? distM) => radarMode
+        ? _clearanceColor(distM)
+        : (isSelected
+            ? const Color(0xFF059669)
+            : const Color(0xFF64748B).withValues(alpha: 0.65));
+
     final linePaint = Paint()
-      ..color = isSelected
-          ? const Color(0xFF059669)
-          : const Color(0xFF64748B).withValues(alpha: 0.65)
-      ..strokeWidth = (isSelected ? 1.6 : 1.1) / canvasScale;
+      ..color = resolveDirColor(null) // set per-direction below
+      ..strokeWidth = (isSelected || radarMode ? 1.6 : 1.1) / canvasScale;
 
     final badgeBg =
         isSelected ? const Color(0xFFD1FAE5) : const Color(0xFFF1F5F9);
+    Color resolveDirBadgeBg(double? distM) {
+      if (!radarMode) return badgeBg;
+      if (distM == null) return const Color(0xFFF1F5F9);
+      if (distM >= 0.70) return const Color(0xFFD1FAE5); // soft green
+      if (distM >= 0.50) return const Color(0xFFFEF3C7); // soft amber
+      return const Color(0xFFFEE2E2); // soft red
+    }
+
     final pos = Offset(obj.position.x, obj.position.y);
 
     if (dists.leftWallPt != null &&
@@ -246,6 +271,7 @@ abstract final class DimensionPainter {
         dists.leftDistM! >= 0.02) {
       final wPt = Offset(dists.leftWallPt!.x, dists.leftWallPt!.y);
       final objEdge = Offset(pos.dx - halfW, pos.dy);
+      linePaint.color = resolveDirColor(dists.leftDistM);
       paintDashedLine(canvas, wPt, objEdge, linePaint, canvasScale);
       _paintDimText(
         canvas,
@@ -255,7 +281,7 @@ abstract final class DimensionPainter {
         canvasScale,
         unitFormat,
         textCache,
-        badgeColor: badgeBg,
+        badgeColor: resolveDirBadgeBg(dists.leftDistM),
       );
     }
     if (dists.rightWallPt != null &&
@@ -263,6 +289,7 @@ abstract final class DimensionPainter {
         dists.rightDistM! >= 0.02) {
       final wPt = Offset(dists.rightWallPt!.x, dists.rightWallPt!.y);
       final objEdge = Offset(pos.dx + halfW, pos.dy);
+      linePaint.color = resolveDirColor(dists.rightDistM);
       paintDashedLine(canvas, objEdge, wPt, linePaint, canvasScale);
       _paintDimText(
         canvas,
@@ -272,7 +299,7 @@ abstract final class DimensionPainter {
         canvasScale,
         unitFormat,
         textCache,
-        badgeColor: badgeBg,
+        badgeColor: resolveDirBadgeBg(dists.rightDistM),
       );
     }
     if (dists.topWallPt != null &&
@@ -280,6 +307,7 @@ abstract final class DimensionPainter {
         dists.topDistM! >= 0.02) {
       final wPt = Offset(dists.topWallPt!.x, dists.topWallPt!.y);
       final objEdge = Offset(pos.dx, pos.dy - halfD);
+      linePaint.color = resolveDirColor(dists.topDistM);
       paintDashedLine(canvas, wPt, objEdge, linePaint, canvasScale);
       _paintDimText(
         canvas,
@@ -289,7 +317,7 @@ abstract final class DimensionPainter {
         canvasScale,
         unitFormat,
         textCache,
-        badgeColor: badgeBg,
+        badgeColor: resolveDirBadgeBg(dists.topDistM),
       );
     }
     if (dists.bottomWallPt != null &&
@@ -297,6 +325,7 @@ abstract final class DimensionPainter {
         dists.bottomDistM! >= 0.02) {
       final wPt = Offset(dists.bottomWallPt!.x, dists.bottomWallPt!.y);
       final objEdge = Offset(pos.dx, pos.dy + halfD);
+      linePaint.color = resolveDirColor(dists.bottomDistM);
       paintDashedLine(canvas, objEdge, wPt, linePaint, canvasScale);
       _paintDimText(
         canvas,
@@ -306,7 +335,7 @@ abstract final class DimensionPainter {
         canvasScale,
         unitFormat,
         textCache,
-        badgeColor: badgeBg,
+        badgeColor: resolveDirBadgeBg(dists.bottomDistM),
       );
     }
   }
