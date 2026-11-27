@@ -243,7 +243,9 @@ class ViewportStore extends ChangeNotifier {
       var candidate = posXY + stepMove;
       bool blocked = false;
       for (final w in doc.walls) {
-        if (w.status == RenovationStatus.demolish) continue;
+        if (!isStatusVisibleInPhase(w.status, doc.renovationPhaseFilter)) {
+          continue;
+        }
         final wVec = w.end - w.start;
         final wLen = wVec.length;
         if (wLen < 1.0) continue;
@@ -256,11 +258,20 @@ class ViewportStore extends ChangeNotifier {
           final posOnWall = t * wLen;
           bool insideDoor = false;
           for (final op in doc.openings) {
-            if (op.status == RenovationStatus.demolish) continue;
+            if (!isStatusVisibleInPhase(op.status, doc.renovationPhaseFilter)) {
+              continue;
+            }
             if (op.type != OpeningType.door) continue;
             if (op.sillHeightMeters > 0.35 || op.heightMeters < 1.65) continue;
             final host = doc.resolveOpeningHostWall(op);
-            if (host?.id != w.id) continue;
+            if (host == null ||
+                host.id != w.id ||
+                !isStatusVisibleInPhase(
+                  host.status,
+                  doc.renovationPhaseFilter,
+                )) {
+              continue;
+            }
             final opT = op.tAlongWall ??
                 SegmentOps.projectTOnSegment(op.position, w.start, w.end);
             final halfOpenCm = (op.widthMeters * 100.0) * 0.5;

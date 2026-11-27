@@ -16,6 +16,7 @@ import '../domain/commands/cad_command.dart';
 import '../domain/commands/constructive_commands.dart';
 import '../domain/commands/document_commands.dart';
 import '../domain/commands/electrical_commands.dart';
+import '../domain/commands/engineering_commands.dart';
 import '../domain/commands/object_commands.dart';
 import '../domain/commands/opening_commands.dart';
 import '../domain/commands/wall_commands.dart';
@@ -235,31 +236,32 @@ class AppController {
 
   void toggle3DLightForSwitch(ElectricalItem sw) {
     final doc = docStore.document;
-    final allKeys = <String>{
+    final allLightIds = <String>{
       for (final e in doc.electricalItems)
-        if (e.type == ElectricalType.light) ...[
-          ElectricalProCalculator.inferCircuitGroupCode(e),
-          e.id,
-        ],
+        if (e.type == ElectricalType.light) e.id,
     };
+    if (allLightIds.isEmpty) return;
+
     final linkedLights =
         ElectricalProCalculator.resolveLinkedLightsForSwitch(doc, sw);
+    final Set<String> targetLightIds;
     if (linkedLights.isNotEmpty) {
-      for (final lt in linkedLights) {
-        docStore.execute(
-          ToggleLightGroupCommand(
-            groupKey: lt.id,
-            allGroupKeys: allKeys,
-          ),
-        );
-      }
-      return;
+      targetLightIds = {for (final lt in linkedLights) lt.id};
+    } else {
+      final grp = ElectricalProCalculator.inferCircuitGroupCode(sw);
+      targetLightIds = {
+        for (final e in doc.electricalItems)
+          if (e.type == ElectricalType.light &&
+              ElectricalProCalculator.inferCircuitGroupCode(e) == grp)
+            e.id,
+      };
     }
-    final grp = ElectricalProCalculator.inferCircuitGroupCode(sw);
+    if (targetLightIds.isEmpty) return;
+
     docStore.execute(
       ToggleLightGroupCommand(
-        groupKey: grp,
-        allGroupKeys: allKeys,
+        targetKeys: targetLightIds,
+        allGroupKeys: allLightIds,
       ),
     );
   }
@@ -386,6 +388,8 @@ class AppController {
     final electricalIds = <String>{...selectionStore.selectedElectricalIds};
     final dimensionIds = <String>{...selectionStore.selectedDimensionIds};
     final constructiveIds = <String>{...selectionStore.selectedConstructiveIds};
+    final engineeringIds = <String>{...selectionStore.selectedEngineeringIds};
+    final heatedFloorIds = <String>{...selectionStore.selectedHeatedFloorIds};
 
     if (selectionStore.primaryWallId != null) {
       wallIds.add(selectionStore.primaryWallId!);
@@ -405,6 +409,12 @@ class AppController {
     if (selectionStore.primaryConstructiveId != null) {
       constructiveIds.add(selectionStore.primaryConstructiveId!);
     }
+    if (selectionStore.primaryEngineeringId != null) {
+      engineeringIds.add(selectionStore.primaryEngineeringId!);
+    }
+    if (selectionStore.primaryHeatedFloorId != null) {
+      heatedFloorIds.add(selectionStore.primaryHeatedFloorId!);
+    }
 
     final nonEmptyGroups = [
       wallIds.isNotEmpty,
@@ -413,6 +423,8 @@ class AppController {
       electricalIds.isNotEmpty,
       dimensionIds.isNotEmpty,
       constructiveIds.isNotEmpty,
+      engineeringIds.isNotEmpty,
+      heatedFloorIds.isNotEmpty,
     ].where((b) => b).length;
 
     if (nonEmptyGroups == 0) return;
@@ -426,6 +438,8 @@ class AppController {
           electricalIds: electricalIds,
           dimensionIds: dimensionIds,
           constructiveIds: constructiveIds,
+          engineeringIds: engineeringIds,
+          heatedFloorIds: heatedFloorIds,
         ),
       );
     } else if (wallIds.isNotEmpty) {
@@ -438,6 +452,10 @@ class AppController {
       docStore.execute(DeleteElectricalCommand(electricalIds));
     } else if (constructiveIds.isNotEmpty) {
       docStore.execute(DeleteConstructivesCommand(constructiveIds));
+    } else if (engineeringIds.isNotEmpty) {
+      docStore.execute(DeleteEngineeringItemsCommand(engineeringIds));
+    } else if (heatedFloorIds.isNotEmpty) {
+      docStore.execute(DeleteHeatedFloorZonesCommand(heatedFloorIds));
     } else {
       docStore.execute(
         BatchDeleteSelectionCommand(
@@ -447,6 +465,8 @@ class AppController {
           electricalIds: electricalIds,
           dimensionIds: dimensionIds,
           constructiveIds: constructiveIds,
+          engineeringIds: engineeringIds,
+          heatedFloorIds: heatedFloorIds,
         ),
       );
     }

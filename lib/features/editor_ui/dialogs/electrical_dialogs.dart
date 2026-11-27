@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../app/app_controller.dart';
 import '../../../app/ui_interop.dart';
+import '../../../domain/commands/cad_command.dart';
 import '../../../domain/commands/electrical_commands.dart';
 import '../../../domain/models/editor_enums.dart';
 import '../../../domain/models/electrical_item.dart';
@@ -11,6 +12,40 @@ import '../../../domain/models/wall.dart';
 import '../../electrical_pro/electrical_pro_calculator.dart';
 import '../utils/cad_ui_helpers.dart';
 import 'dialog_controller_scope.dart';
+
+void toggleSwitchLightLink(
+  AppController controller,
+  ElectricalItem sw,
+  ElectricalItem lt,
+  bool link,
+) {
+  final nextSw = List<String>.from(sw.linkedSwitchIds);
+  final nextLt = List<String>.from(lt.linkedSwitchIds);
+  if (link) {
+    if (!nextSw.contains(lt.id)) nextSw.add(lt.id);
+    if (!nextLt.contains(sw.id)) nextLt.add(sw.id);
+  } else {
+    nextSw.remove(lt.id);
+    nextLt.remove(sw.id);
+  }
+  controller.docStore.execute(
+    CompositeCommand(
+      [
+        UpdateElectricalCommand(
+          itemId: sw.id,
+          linkedSwitchIds: nextSw,
+        ),
+        UpdateElectricalCommand(
+          itemId: lt.id,
+          linkedSwitchIds: nextLt,
+        ),
+      ],
+      description: link
+          ? 'Связать выключатель со светильником'
+          : 'Разорвать связь выключателя и светильника',
+    ),
+  );
+}
 
 void showQuickEditElectricalDistanceDialog(
   BuildContext context,
@@ -577,10 +612,15 @@ void showElectricalItemConfigDialog(
               child: Container(
                 width: 380,
                 padding: const EdgeInsets.all(20),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: MediaQuery.sizeOf(ctx).height * 0.85,
+                  ),
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
                     Row(
                       children: [
                         Container(
@@ -780,20 +820,65 @@ void showElectricalItemConfigDialog(
                                           .contains(lt.id) ||
                                       lt.linkedSwitchIds.contains(item.id),
                                   onSelected: (sel) {
-                                    final next =
-                                        List<String>.from(item.linkedSwitchIds);
-                                    if (sel) {
-                                      if (!next.contains(lt.id)) {
-                                        next.add(lt.id);
-                                      }
-                                    } else {
-                                      next.remove(lt.id);
-                                    }
-                                    controller.docStore.execute(
-                                      UpdateElectricalCommand(
-                                        itemId: item.id,
-                                        linkedSwitchIds: next,
-                                      ),
+                                    toggleSwitchLightLink(
+                                      controller,
+                                      item,
+                                      lt,
+                                      sel,
+                                    );
+                                    setDlgState(() {});
+                                  },
+                                ),
+                            ],
+                          );
+                        },
+                      ),
+                    ],
+                    if (item.type == ElectricalType.light) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        'Управляющие выключатели (связи на плане):',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 12,
+                          color: labelColor,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Builder(
+                        builder: (_) {
+                          final switches = controller
+                              .docStore.document.electricalItems
+                              .where((e) => e.type == ElectricalType.switchItem)
+                              .toList();
+                          if (switches.isEmpty) {
+                            return Text(
+                              'Выключатели ещё не размещены',
+                              style: TextStyle(fontSize: 11, color: subTextColor),
+                            );
+                          }
+                          return Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              for (final sw in switches)
+                                FilterChip(
+                                  visualDensity: VisualDensity.compact,
+                                  label: Text(
+                                    sw.groupLabel.isNotEmpty
+                                        ? '${sw.name} (${sw.groupLabel})'
+                                        : sw.name,
+                                    style: const TextStyle(fontSize: 10.5),
+                                  ),
+                                  selected: item.linkedSwitchIds
+                                          .contains(sw.id) ||
+                                      sw.linkedSwitchIds.contains(item.id),
+                                  onSelected: (sel) {
+                                    toggleSwitchLightLink(
+                                      controller,
+                                      sw,
+                                      item,
+                                      sel,
                                     );
                                     setDlgState(() {});
                                   },
@@ -1171,6 +1256,8 @@ void showElectricalItemConfigDialog(
                     ),
                   ],
                 ),
+              ),
+              ),
               ),
             );
           },

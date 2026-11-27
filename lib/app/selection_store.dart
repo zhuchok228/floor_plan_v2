@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../domain/models/constructive_element.dart';
 import '../domain/models/dimension_line.dart';
 import '../domain/models/electrical_item.dart';
+import '../domain/models/engineering_item.dart';
 import '../domain/models/interior_object.dart';
 import '../domain/models/project_document.dart';
 import '../domain/models/room_zone.dart';
@@ -18,6 +19,8 @@ enum SelectionEntityType {
   electrical,
   dimension,
   constructive,
+  engineering,
+  heatedFloor,
 }
 
 class SelectionStore extends ChangeNotifier {
@@ -27,6 +30,8 @@ class SelectionStore extends ChangeNotifier {
   final Set<String> _selectedElectricalIds = {};
   final Set<String> _selectedDimensionIds = {};
   final Set<String> _selectedConstructiveIds = {};
+  final Set<String> _selectedEngineeringIds = {};
+  final Set<String> _selectedHeatedFloorIds = {};
 
   SelectionEntityType? _primaryType;
   String? _primaryId;
@@ -46,6 +51,10 @@ class SelectionStore extends ChangeNotifier {
       Set.unmodifiable(_selectedDimensionIds);
   Set<String> get selectedConstructiveIds =>
       Set.unmodifiable(_selectedConstructiveIds);
+  Set<String> get selectedEngineeringIds =>
+      Set.unmodifiable(_selectedEngineeringIds);
+  Set<String> get selectedHeatedFloorIds =>
+      Set.unmodifiable(_selectedHeatedFloorIds);
 
   SelectionEntityType? get primaryType => _primaryType;
   String? get primaryId => _primaryId;
@@ -66,6 +75,10 @@ class SelectionStore extends ChangeNotifier {
       _primaryType == SelectionEntityType.dimension ? _primaryId : null;
   String? get primaryConstructiveId =>
       _primaryType == SelectionEntityType.constructive ? _primaryId : null;
+  String? get primaryEngineeringId =>
+      _primaryType == SelectionEntityType.engineering ? _primaryId : null;
+  String? get primaryHeatedFloorId =>
+      _primaryType == SelectionEntityType.heatedFloor ? _primaryId : null;
 
   int get totalMultiSelectedCount =>
       _selectedWallIds.length +
@@ -73,7 +86,9 @@ class SelectionStore extends ChangeNotifier {
       _selectedObjectIds.length +
       _selectedElectricalIds.length +
       _selectedDimensionIds.length +
-      _selectedConstructiveIds.length;
+      _selectedConstructiveIds.length +
+      _selectedEngineeringIds.length +
+      _selectedHeatedFloorIds.length;
 
   bool get hasAnySelection =>
       _primaryId != null ||
@@ -128,6 +143,24 @@ class SelectionStore extends ChangeNotifier {
     return doc.constructiveById(id);
   }
 
+  EngineeringItem? resolvePrimaryEngineering(ProjectDocument doc) {
+    final id = primaryEngineeringId;
+    if (id == null) return null;
+    for (final e in doc.engineeringItems) {
+      if (e.id == id) return e;
+    }
+    return null;
+  }
+
+  HeatedFloorZone? resolvePrimaryHeatedFloor(ProjectDocument doc) {
+    final id = primaryHeatedFloorId;
+    if (id == null) return null;
+    for (final hf in doc.heatedFloorZones) {
+      if (hf.id == id) return hf;
+    }
+    return null;
+  }
+
   RoomZone? resolveEditingBoundaryZone(ProjectDocument doc) {
     final id = _editingBoundaryZoneId;
     if (id == null) return null;
@@ -159,6 +192,16 @@ class SelectionStore extends ChangeNotifier {
   Set<ConstructiveElement> resolveSelectedConstructives(ProjectDocument doc) =>
       doc.constructiveElements
           .where((c) => _selectedConstructiveIds.contains(c.id))
+          .toSet();
+
+  Set<EngineeringItem> resolveSelectedEngineering(ProjectDocument doc) =>
+      doc.engineeringItems
+          .where((e) => _selectedEngineeringIds.contains(e.id))
+          .toSet();
+
+  Set<HeatedFloorZone> resolveSelectedHeatedFloors(ProjectDocument doc) =>
+      doc.heatedFloorZones
+          .where((hf) => _selectedHeatedFloorIds.contains(hf.id))
           .toSet();
 
   void selectSingle(
@@ -195,6 +238,12 @@ class SelectionStore extends ChangeNotifier {
         case SelectionEntityType.constructive:
           _selectedConstructiveIds.add(id);
           break;
+        case SelectionEntityType.engineering:
+          _selectedEngineeringIds.add(id);
+          break;
+        case SelectionEntityType.heatedFloor:
+          _selectedHeatedFloorIds.add(id);
+          break;
       }
     }
     _version++;
@@ -208,6 +257,8 @@ class SelectionStore extends ChangeNotifier {
     Set<String> electricalIds = const {},
     Set<String> dimensionIds = const {},
     Set<String> constructiveIds = const {},
+    Set<String> engineeringIds = const {},
+    Set<String> heatedFloorIds = const {},
     bool keepBoundaryZone = true,
     bool append = false,
   }) {
@@ -220,6 +271,8 @@ class SelectionStore extends ChangeNotifier {
     _selectedElectricalIds.addAll(electricalIds);
     _selectedDimensionIds.addAll(dimensionIds);
     _selectedConstructiveIds.addAll(constructiveIds);
+    _selectedEngineeringIds.addAll(engineeringIds);
+    _selectedHeatedFloorIds.addAll(heatedFloorIds);
 
     if (!keepBoundaryZone) {
       _editingBoundaryZoneId = null;
@@ -234,53 +287,30 @@ class SelectionStore extends ChangeNotifier {
     _primaryType = null;
     _primaryId = null;
     _selectedWallSide = null;
-    if (_selectedObjectIds.length == 1 &&
-        _selectedWallIds.isEmpty &&
-        _selectedDimensionIds.isEmpty &&
-        _selectedElectricalIds.isEmpty &&
-        _selectedOpeningIds.isEmpty &&
-        _selectedConstructiveIds.isEmpty) {
+    if (totalMultiSelectedCount != 1) return;
+    if (_selectedObjectIds.length == 1) {
       _primaryType = SelectionEntityType.interiorObject;
       _primaryId = _selectedObjectIds.first;
-    } else if (_selectedDimensionIds.length == 1 &&
-        _selectedObjectIds.isEmpty &&
-        _selectedWallIds.isEmpty &&
-        _selectedElectricalIds.isEmpty &&
-        _selectedOpeningIds.isEmpty &&
-        _selectedConstructiveIds.isEmpty) {
+    } else if (_selectedDimensionIds.length == 1) {
       _primaryType = SelectionEntityType.dimension;
       _primaryId = _selectedDimensionIds.first;
-    } else if (_selectedElectricalIds.length == 1 &&
-        _selectedObjectIds.isEmpty &&
-        _selectedWallIds.isEmpty &&
-        _selectedDimensionIds.isEmpty &&
-        _selectedOpeningIds.isEmpty &&
-        _selectedConstructiveIds.isEmpty) {
+    } else if (_selectedElectricalIds.length == 1) {
       _primaryType = SelectionEntityType.electrical;
       _primaryId = _selectedElectricalIds.first;
-    } else if (_selectedWallIds.length == 1 &&
-        _selectedObjectIds.isEmpty &&
-        _selectedDimensionIds.isEmpty &&
-        _selectedElectricalIds.isEmpty &&
-        _selectedOpeningIds.isEmpty &&
-        _selectedConstructiveIds.isEmpty) {
+    } else if (_selectedEngineeringIds.length == 1) {
+      _primaryType = SelectionEntityType.engineering;
+      _primaryId = _selectedEngineeringIds.first;
+    } else if (_selectedHeatedFloorIds.length == 1) {
+      _primaryType = SelectionEntityType.heatedFloor;
+      _primaryId = _selectedHeatedFloorIds.first;
+    } else if (_selectedWallIds.length == 1) {
       _primaryType = SelectionEntityType.wall;
       _primaryId = _selectedWallIds.first;
       _selectedWallSide = 1;
-    } else if (_selectedOpeningIds.length == 1 &&
-        _selectedObjectIds.isEmpty &&
-        _selectedWallIds.isEmpty &&
-        _selectedDimensionIds.isEmpty &&
-        _selectedElectricalIds.isEmpty &&
-        _selectedConstructiveIds.isEmpty) {
+    } else if (_selectedOpeningIds.length == 1) {
       _primaryType = SelectionEntityType.opening;
       _primaryId = _selectedOpeningIds.first;
-    } else if (_selectedConstructiveIds.length == 1 &&
-        _selectedObjectIds.isEmpty &&
-        _selectedWallIds.isEmpty &&
-        _selectedDimensionIds.isEmpty &&
-        _selectedElectricalIds.isEmpty &&
-        _selectedOpeningIds.isEmpty) {
+    } else if (_selectedConstructiveIds.length == 1) {
       _primaryType = SelectionEntityType.constructive;
       _primaryId = _selectedConstructiveIds.first;
     }
@@ -331,6 +361,8 @@ class SelectionStore extends ChangeNotifier {
     final elSet = doc.electricalItems.map((e) => e.id).toSet();
     final dimSet = doc.customDimensions.map((d) => d.id).toSet();
     final consSet = doc.constructiveElements.map((c) => c.id).toSet();
+    final engSet = doc.engineeringItems.map((e) => e.id).toSet();
+    final hfSet = doc.heatedFloorZones.map((h) => h.id).toSet();
     final zoneSet = doc.zones.map((z) => z.id).toSet();
 
     bool changed = false;
@@ -341,6 +373,8 @@ class SelectionStore extends ChangeNotifier {
       _selectedElectricalIds.length,
       _selectedDimensionIds.length,
       _selectedConstructiveIds.length,
+      _selectedEngineeringIds.length,
+      _selectedHeatedFloorIds.length,
     );
 
     _selectedWallIds.retainAll(wallSet);
@@ -349,6 +383,8 @@ class SelectionStore extends ChangeNotifier {
     _selectedElectricalIds.retainAll(elSet);
     _selectedDimensionIds.retainAll(dimSet);
     _selectedConstructiveIds.retainAll(consSet);
+    _selectedEngineeringIds.retainAll(engSet);
+    _selectedHeatedFloorIds.retainAll(hfSet);
 
     if (prevCounts !=
         (
@@ -358,6 +394,8 @@ class SelectionStore extends ChangeNotifier {
           _selectedElectricalIds.length,
           _selectedDimensionIds.length,
           _selectedConstructiveIds.length,
+          _selectedEngineeringIds.length,
+          _selectedHeatedFloorIds.length,
         )) {
       changed = true;
     }
@@ -370,6 +408,8 @@ class SelectionStore extends ChangeNotifier {
         SelectionEntityType.electrical => elSet.contains(_primaryId),
         SelectionEntityType.dimension => dimSet.contains(_primaryId),
         SelectionEntityType.constructive => consSet.contains(_primaryId),
+        SelectionEntityType.engineering => engSet.contains(_primaryId),
+        SelectionEntityType.heatedFloor => hfSet.contains(_primaryId),
       };
       if (!exists) {
         _primaryType = null;
@@ -398,5 +438,7 @@ class SelectionStore extends ChangeNotifier {
     _selectedElectricalIds.clear();
     _selectedDimensionIds.clear();
     _selectedConstructiveIds.clear();
+    _selectedEngineeringIds.clear();
+    _selectedHeatedFloorIds.clear();
   }
 }

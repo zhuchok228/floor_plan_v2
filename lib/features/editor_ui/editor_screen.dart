@@ -109,6 +109,7 @@ class _FloorPlanEditorState extends State<FloorPlanEditor>
       onCommitNumericInput: () => _controller.commitNumericInput(),
       onClearEscape: () {
         _controller.uiStore.setPendingElectricalPreset(null);
+        _controller.uiStore.setPendingEngineeringPreset(null);
         _controller.viewportStore.setElectricalPreviewPos(null);
         _controller.uiStore.cancelUnderlayCalibration();
         _controller.uiStore.setMovingUnderlay(false);

@@ -183,11 +183,14 @@ class Isometric3DPlanPainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.0;
         for (final piece in cachedFloorReport.pieces) {
+          if (piece.polygon.length < 3) continue;
+          final projJoint = camera.projectClippedPolygon([
+            for (final v in piece.polygon) Vec3(v.x, v.y, 0),
+          ]);
+          if (projJoint == null || projJoint.length < 3) continue;
           final polyPath = Path();
-          for (int pi = 0; pi < piece.polygon.length; pi++) {
-            final pt = camera
-                .project(Vec3(piece.polygon[pi].x, piece.polygon[pi].y, 0))
-                .$1;
+          for (int pi = 0; pi < projJoint.length; pi++) {
+            final pt = projJoint[pi].$1;
             if (pi == 0) {
               polyPath.moveTo(pt.dx, pt.dy);
             } else {

@@ -266,7 +266,7 @@ Future<void> showCanvasContextMenu(
     case 'op_center':
       if (hit is HitOpening) {
         final op = hit.opening;
-        final host = op.hostWallId != null ? doc.wallById(op.hostWallId!) : null;
+        final host = doc.resolveOpeningHostWall(op);
         if (host != null) {
           final updated = op.clone()
             ..tAlongWall = 0.5
@@ -303,7 +303,7 @@ Future<void> showCanvasContextMenu(
           textureId: op.textureId,
           status: op.status,
         );
-        final host = op.hostWallId != null ? doc.wallById(op.hostWallId!) : null;
+        final host = doc.resolveOpeningHostWall(op);
         if (host != null) copy.reprojectFromWall(host);
         controller.docStore.execute(AddOpeningCommand(copy));
       }

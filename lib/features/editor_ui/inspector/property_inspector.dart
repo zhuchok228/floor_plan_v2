@@ -6,6 +6,7 @@ import '../../../core/geometry/vec2.dart';
 import '../../../core/units/unit_formatter.dart';
 import '../../../domain/commands/constructive_commands.dart';
 import '../../../domain/commands/document_commands.dart';
+import '../../../domain/commands/engineering_commands.dart';
 import '../../../domain/commands/object_commands.dart';
 import '../../../domain/commands/opening_commands.dart';
 import '../../../domain/commands/wall_commands.dart';
@@ -47,6 +48,8 @@ class PropertyInspector extends StatelessWidget {
         final selectedDimension = sel.resolvePrimaryDimension(doc);
         final selectedElectricalItem = sel.resolvePrimaryElectrical(doc);
         final selectedConstructive = sel.resolvePrimaryConstructive(doc);
+        final selectedEngineering = sel.resolvePrimaryEngineering(doc);
+        final selectedHeatedFloor = sel.resolvePrimaryHeatedFloor(doc);
 
         if (selectedObject == null &&
             selectedWall == null &&
@@ -54,7 +57,9 @@ class PropertyInspector extends StatelessWidget {
             editingBoundaryZone == null &&
             selectedDimension == null &&
             selectedElectricalItem == null &&
-            selectedConstructive == null) {
+            selectedConstructive == null &&
+            selectedEngineering == null &&
+            selectedHeatedFloor == null) {
           return const SizedBox.shrink();
         }
 
@@ -339,14 +344,18 @@ class PropertyInspector extends StatelessWidget {
                           ? Icons.chair_rounded
                           : selectedElectricalItem != null
                               ? Icons.electrical_services_rounded
-                              : selectedWall != null
-                                  ? Icons.view_column_rounded
-                                  : selectedOpening != null
-                                      ? (selectedOpening.type ==
-                                              OpeningType.door
-                                          ? Icons.door_front_door
-                                          : Icons.window)
-                                      : Icons.crop_square_rounded,
+                              : selectedEngineering != null
+                                  ? Icons.plumbing_rounded
+                                  : selectedHeatedFloor != null
+                                      ? Icons.thermostat_rounded
+                                      : selectedWall != null
+                                          ? Icons.view_column_rounded
+                                          : selectedOpening != null
+                                              ? (selectedOpening.type ==
+                                                      OpeningType.door
+                                                  ? Icons.door_front_door
+                                                  : Icons.window)
+                                              : Icons.crop_square_rounded,
                       color: const Color(0xFF38BDF8),
                       size: 20,
                     ),
@@ -357,11 +366,15 @@ class PropertyInspector extends StatelessWidget {
                             ? selectedObject.name
                             : selectedElectricalItem != null
                                 ? selectedElectricalItem.name
-                                : selectedWall != null
-                                    ? 'Стена (${selectedWall.lengthInMeters.toStringAsFixed(2)} м)'
-                                    : selectedOpening != null
-                                        ? selectedOpening.subtypeName
-                                        : editingBoundaryZone!.name,
+                                : selectedEngineering != null
+                                    ? selectedEngineering.name
+                                    : selectedHeatedFloor != null
+                                        ? selectedHeatedFloor.name
+                                        : selectedWall != null
+                                            ? 'Стена (${selectedWall.lengthInMeters.toStringAsFixed(2)} м)'
+                                            : selectedOpening != null
+                                                ? selectedOpening.subtypeName
+                                                : editingBoundaryZone!.name,
                         style: TextStyle(
                           color: textCol,
                           fontWeight: FontWeight.bold,
@@ -767,6 +780,223 @@ class PropertyInspector extends StatelessWidget {
                   ElectricalInspectorContent(
                     controller: controller,
                     item: selectedElectricalItem,
+                  ),
+                ] else if (selectedEngineering != null) ...[
+                  Text(
+                    'Система: ${switch (selectedEngineering.system) {
+                      EngineeringSystem.plumbing => 'ВК / Сантехника',
+                      EngineeringSystem.heatedFloor => 'Тёплый пол',
+                      EngineeringSystem.hvac => 'ОВиК / Климат',
+                    }}',
+                    style: TextStyle(color: subTextCol, fontSize: 12),
+                  ),
+                  const SizedBox(height: 8),
+                  InspectorDimensionField(
+                    key: ValueKey('eng_name_${selectedEngineering.id}'),
+                    label: 'Название',
+                    value: selectedEngineering.name,
+                    isDarkTheme: isDark,
+                    keyboardType: TextInputType.text,
+                    onCommit: (val) {
+                      final trimmed = val.trim();
+                      if (trimmed.isNotEmpty &&
+                          trimmed != selectedEngineering.name) {
+                        controller.docStore.execute(
+                          UpdateEngineeringItemCommand(
+                            itemId: selectedEngineering.id,
+                            name: trimmed,
+                          ),
+                        );
+                      }
+                    },
+                  ),
+                  if (selectedEngineering.endPosition != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      'Длина трассы: ${UnitFormatter.formatLength(selectedEngineering.lengthMeters, doc.unitFormat)} · Ø${selectedEngineering.diameterMm.round()} мм',
+                      style: TextStyle(color: textCol, fontSize: 12),
+                    ),
+                  ],
+                  if (selectedEngineering.kind ==
+                      EngineeringKind.pipeDrain50) ...[
+                    const SizedBox(height: 8),
+                    InspectorDimensionField(
+                      key: const ValueKey('eng_inspector_slope'),
+                      label: 'Уклон (см/м, норма 2.0–3.0)',
+                      value:
+                          selectedEngineering.slopeCmPerM.toStringAsFixed(1),
+                      isDarkTheme: isDark,
+                      onCommit: (val) {
+                        final parsed = double.tryParse(
+                          val.replaceAll(',', '.').trim(),
+                        );
+                        if (parsed != null && parsed >= 0.0 && parsed <= 20.0) {
+                          controller.docStore.execute(
+                            UpdateEngineeringItemCommand(
+                              itemId: selectedEngineering.id,
+                              slopeCmPerM: parsed,
+                            ),
+                          );
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      selectedEngineering.slopeCmPerM >= 2.0 &&
+                              selectedEngineering.slopeCmPerM <= 3.0
+                          ? 'Уклон в норме (2.0–3.0 см/м)'
+                          : 'Вне нормы (рекомендуется 2.0–3.0 см/м)',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: selectedEngineering.slopeCmPerM >= 2.0 &&
+                                selectedEngineering.slopeCmPerM <= 3.0
+                            ? const Color(0xFF22C55E)
+                            : const Color(0xFFF59E0B),
+                      ),
+                    ),
+                  ],
+                  if (selectedEngineering.kind == EngineeringKind.towelRail ||
+                      selectedEngineering.kind == EngineeringKind.radiator ||
+                      selectedEngineering.kind == EngineeringKind.splitIndoor ||
+                      selectedEngineering.kind ==
+                          EngineeringKind.splitOutdoor) ...[
+                    const SizedBox(height: 8),
+                    InspectorDimensionField(
+                      key: const ValueKey('eng_inspector_power'),
+                      label: 'Мощность (Вт)',
+                      value: selectedEngineering.powerWatts.round().toString(),
+                      isDarkTheme: isDark,
+                      onCommit: (val) {
+                        final parsed = double.tryParse(
+                          val.replaceAll(',', '.').trim(),
+                        );
+                        if (parsed != null &&
+                            parsed >= 0.0 &&
+                            parsed <= 50000.0) {
+                          controller.docStore.execute(
+                            UpdateEngineeringItemCommand(
+                              itemId: selectedEngineering.id,
+                              powerWatts: parsed,
+                            ),
+                          );
+                        }
+                      },
+                    ),
+                  ],
+                  if (selectedEngineering.kind ==
+                      EngineeringKind.manifold) ...[
+                    const SizedBox(height: 8),
+                    InspectorDimensionField(
+                      key: const ValueKey('eng_inspector_outlets'),
+                      label: 'Количество выводов',
+                      value: selectedEngineering.manifoldOutlets.toString(),
+                      isDarkTheme: isDark,
+                      onCommit: (val) {
+                        final parsed = int.tryParse(val.trim());
+                        if (parsed != null && parsed >= 1 && parsed <= 24) {
+                          controller.docStore.execute(
+                            UpdateEngineeringItemCommand(
+                              itemId: selectedEngineering.id,
+                              manifoldOutlets: parsed,
+                            ),
+                          );
+                        }
+                      },
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      key: const ValueKey('eng_inspector_delete_btn'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.redAccent,
+                        side: const BorderSide(color: Colors.redAccent),
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                      ),
+                      onPressed: () {
+                        controller.docStore.execute(
+                          DeleteEngineeringItemsCommand(
+                            {selectedEngineering.id},
+                          ),
+                        );
+                        sel.clearAll(keepBoundaryZone: true);
+                      },
+                      icon: const Icon(Icons.delete_outline, size: 16),
+                      label: const Text('Удалить элемент'),
+                    ),
+                  ),
+                ] else if (selectedHeatedFloor != null) ...[
+                  Text(
+                    'Чистая площадь укладки: ${selectedHeatedFloor.netAreaSqM.toStringAsFixed(2)} м²',
+                    style: TextStyle(color: textCol, fontSize: 12.5),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Расчётная мощность: ${selectedHeatedFloor.totalWatts.round()} Вт',
+                    style: TextStyle(color: subTextCol, fontSize: 12),
+                  ),
+                  const SizedBox(height: 8),
+                  InspectorDimensionField(
+                    key: ValueKey('hf_name_${selectedHeatedFloor.id}'),
+                    label: 'Название контура',
+                    value: selectedHeatedFloor.name,
+                    isDarkTheme: isDark,
+                    keyboardType: TextInputType.text,
+                    onCommit: (val) {
+                      final trimmed = val.trim();
+                      if (trimmed.isNotEmpty &&
+                          trimmed != selectedHeatedFloor.name) {
+                        controller.docStore.execute(
+                          UpdateHeatedFloorZoneCommand(
+                            zoneId: selectedHeatedFloor.id,
+                            name: trimmed,
+                          ),
+                        );
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  InspectorDimensionField(
+                    key: const ValueKey('hf_inspector_wattage'),
+                    label: 'Удельная мощность (Вт/м²)',
+                    value: selectedHeatedFloor.wattagePerSqM.round().toString(),
+                    isDarkTheme: isDark,
+                    onCommit: (val) {
+                      final parsed = double.tryParse(
+                        val.replaceAll(',', '.').trim(),
+                      );
+                      if (parsed != null && parsed >= 40.0 && parsed <= 400.0) {
+                        controller.docStore.execute(
+                          UpdateHeatedFloorZoneCommand(
+                            zoneId: selectedHeatedFloor.id,
+                            wattagePerSqM: parsed,
+                          ),
+                        );
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      key: const ValueKey('hf_inspector_delete_btn'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.redAccent,
+                        side: const BorderSide(color: Colors.redAccent),
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                      ),
+                      onPressed: () {
+                        controller.docStore.execute(
+                          DeleteHeatedFloorZonesCommand(
+                            {selectedHeatedFloor.id},
+                          ),
+                        );
+                        sel.clearAll(keepBoundaryZone: true);
+                      },
+                      icon: const Icon(Icons.delete_outline, size: 16),
+                      label: const Text('Удалить контур'),
+                    ),
                   ),
                 ] else if (selectedWall != null) ...[
                   Text(

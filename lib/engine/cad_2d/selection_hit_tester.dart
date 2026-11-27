@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' show Offset, Rect;
 
+import '../../core/geometry/polygon_ops.dart';
 import '../../core/geometry/segment_ops.dart';
 import '../../core/geometry/topology_ops.dart';
 import '../../core/geometry/vec2.dart';
@@ -9,6 +10,7 @@ import '../../domain/models/constructive_element.dart';
 import '../../domain/models/dimension_line.dart';
 import '../../domain/models/editor_enums.dart';
 import '../../domain/models/electrical_item.dart';
+import '../../domain/models/engineering_item.dart';
 import '../../domain/models/interior_object.dart';
 import '../../domain/models/project_document.dart';
 import '../../domain/models/room_zone.dart';
@@ -80,6 +82,20 @@ class HitConstructiveElement extends CadTapHitResult {
   const HitConstructiveElement(this.element, this.index);
 }
 
+class HitEngineeringItem extends CadTapHitResult {
+  final EngineeringItem item;
+  final int index;
+
+  const HitEngineeringItem(this.item, this.index);
+}
+
+class HitHeatedFloorZone extends CadTapHitResult {
+  final HeatedFloorZone zone;
+  final int index;
+
+  const HitHeatedFloorZone(this.zone, this.index);
+}
+
 class HitWallDimensionBadge extends CadTapHitResult {
   final Wall wall;
   final int index;
@@ -140,6 +156,12 @@ class HitDragConstructive extends CadDragHitResult {
   const HitDragConstructive(this.element);
 }
 
+class HitDragEngineering extends CadDragHitResult {
+  final EngineeringItem item;
+
+  const HitDragEngineering(this.item);
+}
+
 class HitDragCorner extends CadDragHitResult {
   final Offset corner;
   final List<CornerHandle> handles;
@@ -162,6 +184,8 @@ class MarqueeSelectionResult {
   final Set<String> electricalIds;
   final Set<String> dimensionIds;
   final Set<String> constructiveIds;
+  final Set<String> engineeringIds;
+  final Set<String> heatedFloorIds;
 
   const MarqueeSelectionResult({
     this.wallIds = const {},
@@ -170,10 +194,54 @@ class MarqueeSelectionResult {
     this.electricalIds = const {},
     this.dimensionIds = const {},
     this.constructiveIds = const {},
+    this.engineeringIds = const {},
+    this.heatedFloorIds = const {},
   });
 }
 
 abstract final class SelectionHitTester {
+  static bool _isEngineeringVisible(
+    EngineeringItem item,
+    ProjectDocument doc,
+    RenovationPhaseFilter phaseFilter,
+  ) {
+    if (!isStatusVisibleInPhase(item.status, phaseFilter)) return false;
+    final layers = doc.layerSettings;
+    return switch (item.system) {
+      EngineeringSystem.plumbing => layers.showPlumbingLayer,
+      EngineeringSystem.heatedFloor => layers.showHeatedFloorLayer,
+      EngineeringSystem.hvac => layers.showHvacLayer,
+    };
+  }
+
+  static bool _hitEngineeringItem(
+    EngineeringItem item,
+    Offset worldPos,
+    double canvasScale,
+  ) {
+    final wVec = Vec2(worldPos.dx, worldPos.dy);
+    if (item.endPosition != null) {
+      final d = SegmentOps.distanceToSegment(
+        wVec,
+        item.position,
+        item.endPosition!,
+      );
+      return d < 18.0 / canvasScale;
+    }
+    if (item.kind == EngineeringKind.radiator) {
+      final dx = worldPos.dx - item.position.x;
+      final dy = worldPos.dy - item.position.y;
+      final rad = item.rotationDeg * math.pi / 180.0;
+      final cosR = math.cos(rad);
+      final sinR = math.sin(rad);
+      final lx = dx * cosR + dy * sinR;
+      final ly = -dx * sinR + dy * cosR;
+      return lx.abs() <= 44.0 + 8.0 / canvasScale &&
+          ly.abs() <= 10.0 + 8.0 / canvasScale;
+    }
+    return (Offset(item.position.x, item.position.y) - worldPos).distance <
+        20.0 / canvasScale;
+  }
   static Offset _socketBadgeCenterAtScale({
     required Offset proj,
     required Offset roomDir,
@@ -299,6 +367,14 @@ abstract final class SelectionHitTester {
       }
     }
 
+    for (int i = doc.engineeringItems.length - 1; i >= 0; i--) {
+      final item = doc.engineeringItems[i];
+      if (!_isEngineeringVisible(item, doc, phaseFilter)) continue;
+      if (_hitEngineeringItem(item, worldPos, canvasScale)) {
+        return HitEngineeringItem(item, i);
+      }
+    }
+
     for (int i = doc.openings.length - 1; i >= 0; i--) {
       final op = doc.openings[i];
       if (!isStatusVisibleInPhase(op.status, phaseFilter)) continue;
@@ -365,6 +441,23 @@ abstract final class SelectionHitTester {
       }
     }
 
+    if (layers.showHeatedFloorLayer) {
+      final wVec = Vec2(worldPos.dx, worldPos.dy);
+      for (int i = doc.heatedFloorZones.length - 1; i >= 0; i--) {
+        final hf = doc.heatedFloorZones[i];
+        final hitThermostat = hf.thermostatPosition != null &&
+            (Offset(hf.thermostatPosition!.x, hf.thermostatPosition!.y) -
+                        worldPos)
+                    .distance <
+                18.0 / canvasScale;
+        if (hitThermostat ||
+            (hf.polygon.length >= 3 &&
+                PolygonOps.pointInPolygon(wVec, hf.polygon))) {
+          return HitHeatedFloorZone(hf, i);
+        }
+      }
+    }
+
     if (layers.showZonesLayer) {
       final wVec = Vec2(worldPos.dx, worldPos.dy);
       for (int i = doc.zones.length - 1; i >= 0; i--) {
@@ -414,6 +507,13 @@ abstract final class SelectionHitTester {
             24.0 / canvasScale) {
           return HitDragElectrical(item);
         }
+      }
+    }
+
+    for (final item in doc.engineeringItems.reversed) {
+      if (!_isEngineeringVisible(item, doc, phaseFilter)) continue;
+      if (_hitEngineeringItem(item, worldPos, canvasScale)) {
+        return HitDragEngineering(item);
       }
     }
 
@@ -505,6 +605,8 @@ abstract final class SelectionHitTester {
     final wallIds = <String>{};
     final openingIds = <String>{};
     final constructiveIds = <String>{};
+    final engineeringIds = <String>{};
+    final heatedFloorIds = <String>{};
 
     final rect2 = Rect2(
       marqueeWorld.left,
@@ -577,6 +679,39 @@ abstract final class SelectionHitTester {
           openingIds.add(op.id);
         }
       }
+      for (final eng in doc.engineeringItems) {
+        if (!_isEngineeringVisible(eng, doc, phaseFilter)) continue;
+        if (eng.endPosition != null) {
+          if (SegmentOps.segmentIntersectsRect(
+            eng.position,
+            eng.endPosition!,
+            rect2,
+          )) {
+            engineeringIds.add(eng.id);
+          }
+        } else {
+          final pt = Offset(eng.position.x, eng.position.y);
+          if (marqueeWorld.inflate(12.0 / canvasScale).contains(pt)) {
+            engineeringIds.add(eng.id);
+          }
+        }
+      }
+      if (doc.layerSettings.showHeatedFloorLayer) {
+        for (final hf in doc.heatedFloorZones) {
+          if (hf.polygon.length < 3) continue;
+          double minX = hf.polygon[0].x, maxX = hf.polygon[0].x;
+          double minY = hf.polygon[0].y, maxY = hf.polygon[0].y;
+          for (final p in hf.polygon) {
+            if (p.x < minX) minX = p.x;
+            if (p.x > maxX) maxX = p.x;
+            if (p.y < minY) minY = p.y;
+            if (p.y > maxY) maxY = p.y;
+          }
+          if (marqueeWorld.overlaps(Rect.fromLTRB(minX, minY, maxX, maxY))) {
+            heatedFloorIds.add(hf.id);
+          }
+        }
+      }
     }
 
     return MarqueeSelectionResult(
@@ -586,6 +721,8 @@ abstract final class SelectionHitTester {
       electricalIds: electricalIds,
       dimensionIds: dimensionIds,
       constructiveIds: constructiveIds,
+      engineeringIds: engineeringIds,
+      heatedFloorIds: heatedFloorIds,
     );
   }
 }

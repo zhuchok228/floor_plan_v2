@@ -129,6 +129,8 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
   Offset? _draggedObjectStartWorld;
   ConstructiveElement? _draggedConstructive;
   ElectricalItem? _draggedElectricalItem;
+  EngineeringItem? _draggedEngineeringItem;
+  Offset? _draggedEngineeringLastWorld;
   RoomZone? _draggedZone;
   int? _draggedZoneVertexIndex;
   Offset? _selectionMarqueeStart;
@@ -481,27 +483,35 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
           p.kind == EngineeringKind.acDrainLine;
       if (isPipe) {
         if (vp.previewStart == null) {
-          vp.setPreviewSegment(start: worldPos, end: worldPos);
+          final snappedStart = _snapPoint(
+            worldPos,
+            allowOrtho: false,
+            allowWallFaces: false,
+          );
+          vp.setPreviewSegment(start: snappedStart, end: snappedStart);
           widget.onShowMessage?.call('Укажите конечную точку трассы «${p.name}»');
           return;
         }
         final start = vp.previewStart!;
-        final end = worldPos;
+        final end = _snapPoint(
+          worldPos,
+          referenceStart: start,
+          allowOrtho: true,
+          allowWallFaces: false,
+        );
         if ((end - start).distance >= 5.0) {
-          docStore.execute(
-            AddEngineeringItemCommand(
-              EngineeringItem(
-                system: p.system,
-                kind: p.kind,
-                name: p.name,
-                position: Vec2(start.dx, start.dy),
-                endPosition: Vec2(end.dx, end.dy),
-                diameterMm: p.diameterMm,
-                slopeCmPerM: p.kind == EngineeringKind.pipeDrain50 ? 2.5 : 0.0,
-                powerWatts: p.powerWatts,
-              ),
-            ),
+          final newItem = EngineeringItem(
+            system: p.system,
+            kind: p.kind,
+            name: p.name,
+            position: Vec2(start.dx, start.dy),
+            endPosition: Vec2(end.dx, end.dy),
+            diameterMm: p.diameterMm,
+            slopeCmPerM: p.kind == EngineeringKind.pipeDrain50 ? 2.5 : 0.0,
+            powerWatts: p.powerWatts,
           );
+          docStore.execute(AddEngineeringItemCommand(newItem));
+          sel.selectSingle(SelectionEntityType.engineering, newItem.id);
         }
         vp.clearPreviews();
         ui.setPendingEngineeringPreset(null);
@@ -531,20 +541,18 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
           }
         }
       }
-      docStore.execute(
-        AddEngineeringItemCommand(
-          EngineeringItem(
-            system: p.system,
-            kind: p.kind,
-            name: p.name,
-            position: pos,
-            rotationDeg: rotDeg,
-            zoneId: zoneId,
-            diameterMm: p.diameterMm,
-            powerWatts: watts,
-          ),
-        ),
+      final newItem = EngineeringItem(
+        system: p.system,
+        kind: p.kind,
+        name: p.name,
+        position: pos,
+        rotationDeg: rotDeg,
+        zoneId: zoneId,
+        diameterMm: p.diameterMm,
+        powerWatts: watts,
       );
+      docStore.execute(AddEngineeringItemCommand(newItem));
+      sel.selectSingle(SelectionEntityType.engineering, newItem.id);
       ui.setPendingEngineeringPreset(null);
       ui.setSelectedTool(EditorTool.overview);
       return;
@@ -673,6 +681,9 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
       case HitCustomDimension(:final dimension):
         sel.selectSingle(SelectionEntityType.dimension, dimension.id);
         break;
+      case HitEngineeringItem(:final item):
+        sel.selectSingle(SelectionEntityType.engineering, item.id);
+        break;
       case HitOpening(:final opening, :final index):
         sel.selectSingle(SelectionEntityType.opening, opening.id);
         widget.onOpenOpeningDialog?.call(index);
@@ -691,6 +702,9 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
         break;
       case HitWallBody(:final wall):
         sel.selectSingle(SelectionEntityType.wall, wall.id, wallSide: 1);
+        break;
+      case HitHeatedFloorZone(:final zone):
+        sel.selectSingle(SelectionEntityType.heatedFloor, zone.id);
         break;
       case HitRoomZone(:final index):
         widget.onOpenZoneDialog?.call(index);
@@ -888,12 +902,14 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
           if (event.buttons == kPrimaryMouseButton) {
             _pointerDownWorldPos = vp.screenToWorld(event.localPosition);
           } else if (event.buttons == kSecondaryMouseButton &&
-              (ui.selectedTool == EditorTool.drawWall ||
-                  ui.selectedTool == EditorTool.drawRoomBox ||
-                  ui.selectedTool == EditorTool.drawDimension) &&
+              ((ui.selectedTool == EditorTool.drawWall ||
+                      ui.selectedTool == EditorTool.drawRoomBox ||
+                      ui.selectedTool == EditorTool.drawDimension) ||
+                  ui.pendingEngineeringPreset != null) &&
               vp.previewStart != null) {
             _secondaryDownCancelledPreview = true;
             vp.clearPreviews();
+            ui.setPendingEngineeringPreset(null);
           }
 
           if (event.buttons == kMiddleMouseButton) {
@@ -963,6 +979,15 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
             }
           } else if (ui.pendingElectricalPreset != null) {
             vp.setElectricalPreviewPos(worldPos);
+          } else if (ui.pendingEngineeringPreset != null &&
+              vp.previewStart != null) {
+            final nextEnd = _snapPoint(
+              worldPos,
+              referenceStart: vp.previewStart,
+              allowOrtho: true,
+              allowWallFaces: false,
+            );
+            vp.setPreviewSegment(start: vp.previewStart, end: nextEnd);
           }
         },
         onPointerSignal: (event) {
@@ -990,9 +1015,11 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
             }
             if ((ui.selectedTool == EditorTool.drawWall ||
                     ui.selectedTool == EditorTool.drawRoomBox ||
-                    ui.selectedTool == EditorTool.drawDimension) &&
+                    ui.selectedTool == EditorTool.drawDimension ||
+                    ui.pendingEngineeringPreset != null) &&
                 vp.previewStart != null) {
               vp.clearPreviews();
+              ui.setPendingEngineeringPreset(null);
               return;
             }
             if (ui.isCalibratingUnderlay) {
@@ -1168,6 +1195,18 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
                   _draggedConstructive = element;
                   sel.selectSingle(SelectionEntityType.constructive, element.id);
                   break;
+                case HitDragEngineering(:final item):
+                  docStore.execute(
+                    _DragSnapshotCommand(
+                      before: doc.clone(),
+                      description: 'Переместить инженерный элемент',
+                    ),
+                    deferAutosave: true,
+                  );
+                  _draggedEngineeringItem = item;
+                  _draggedEngineeringLastWorld = worldPos;
+                  sel.selectSingle(SelectionEntityType.engineering, item.id);
+                  break;
                 case HitDragCorner(:final corner, :final handles):
                   _draggedCornerOriginal = corner;
                   _draggedCornerInitialOriginWorld = corner;
@@ -1336,6 +1375,26 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
                   doc.rebuildAutoZones();
                 }
                 docStore.mutateAndBump(persistNow: false);
+              } else if (_draggedEngineeringItem != null) {
+                final item = _draggedEngineeringItem!;
+                final step = doc.snapSettings.gridStepCm;
+                final prevWorld = _draggedEngineeringLastWorld ?? worldPos;
+                final rawDelta = worldPos - prevWorld;
+                final delta = doc.snapSettings.snapToGrid && item.endPosition == null
+                    ? Vec2(
+                          (worldPos.dx / step).round() * step,
+                          (worldPos.dy / step).round() * step,
+                        ) -
+                        item.position
+                    : Vec2(rawDelta.dx, rawDelta.dy);
+                if (delta.length > 1e-4) {
+                  item.position = item.position + delta;
+                  if (item.endPosition != null) {
+                    item.endPosition = item.endPosition! + delta;
+                  }
+                  _draggedEngineeringLastWorld = worldPos;
+                  docStore.mutateAndBump(persistNow: false);
+                }
               } else if (_draggedElectricalItem != null) {
                 if (_draggedElectricalItem!.type == ElectricalType.light) {
                   final step = doc.snapSettings.gridStepCm;
@@ -1426,6 +1485,7 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
                 _draggedConstructive != null ||
                 _draggedCornerOriginal != null ||
                 _draggedElectricalItem != null ||
+                _draggedEngineeringItem != null ||
                 _draggedZone != null ||
                 _underlayDragStartWorld != null) {
               docStore.saveNow();
@@ -1447,6 +1507,8 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
                 electricalIds: res.electricalIds,
                 dimensionIds: res.dimensionIds,
                 constructiveIds: res.constructiveIds,
+                engineeringIds: res.engineeringIds,
+                heatedFloorIds: res.heatedFloorIds,
                 append: HardwareKeyboard.instance.isShiftPressed,
               );
             }
@@ -1455,7 +1517,8 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
             sel.updateMarquee(null, leftToRight: sel.isMarqueeLeftToRight);
 
             vp.clearNumericDragContext();
-            if (ui.selectedTool != EditorTool.drawWall) {
+            if (ui.selectedTool != EditorTool.drawWall &&
+                ui.pendingEngineeringPreset == null) {
               vp.clearPreviews();
             }
 
@@ -1468,6 +1531,8 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
             _draggedObjectStartWorld = null;
             _draggedConstructive = null;
             _draggedElectricalItem = null;
+            _draggedEngineeringItem = null;
+            _draggedEngineeringLastWorld = null;
             _draggedZone = null;
             _draggedZoneVertexIndex = null;
             _underlayDragStartWorld = null;

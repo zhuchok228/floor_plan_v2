@@ -166,6 +166,42 @@ class EngineeringFlyout extends StatelessWidget {
                     _tile(
                       isDark: isDark,
                       icon: Icons.linear_scale_rounded,
+                      color: const Color(0xFF0EA5E9),
+                      title: 'Труба ХВС (холодная вода)',
+                      subtitle: 'Ø20 мм · 2 клика (начало → конец)',
+                      onTap: () => _startPlacing(
+                        context,
+                        (
+                          system: EngineeringSystem.plumbing,
+                          kind: EngineeringKind.pipeCold,
+                          name: 'Труба ХВС',
+                          diameterMm: 20.0,
+                          powerWatts: 0.0,
+                        ),
+                        'Кликните начальную точку трубы ХВС',
+                      ),
+                    ),
+                    _tile(
+                      isDark: isDark,
+                      icon: Icons.linear_scale_rounded,
+                      color: const Color(0xFFEF4444),
+                      title: 'Труба ГВС (горячая вода)',
+                      subtitle: 'Ø20 мм · 2 клика (начало → конец)',
+                      onTap: () => _startPlacing(
+                        context,
+                        (
+                          system: EngineeringSystem.plumbing,
+                          kind: EngineeringKind.pipeHot,
+                          name: 'Труба ГВС',
+                          diameterMm: 20.0,
+                          powerWatts: 0.0,
+                        ),
+                        'Кликните начальную точку трубы ГВС',
+                      ),
+                    ),
+                    _tile(
+                      isDark: isDark,
+                      icon: Icons.linear_scale_rounded,
                       color: const Color(0xFF78716C),
                       title: 'Трасса канализации Ø50 (уклон 2.5 см/м)',
                       subtitle: '2 клика (начало → конец)',

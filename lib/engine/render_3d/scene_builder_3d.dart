@@ -462,14 +462,19 @@ abstract final class Scene3DBuilder {
         .where((w) => isStatusVisibleInPhase(w.status, activePhase))
         .toList();
     final zones = doc.zones;
-    final openings = doc.openings.where((o) {
-      if (!isStatusVisibleInPhase(o.status, activePhase)) return false;
+    final openings = <WallOpening>[];
+    final openingsByWallId = <String, List<WallOpening>>{};
+    for (final o in doc.openings) {
+      if (!isStatusVisibleInPhase(o.status, activePhase)) continue;
       final hw = doc.resolveOpeningHostWall(o);
       if (hw != null && !isStatusVisibleInPhase(hw.status, activePhase)) {
-        return false;
+        continue;
       }
-      return true;
-    }).toList();
+      openings.add(o);
+      if (hw != null) {
+        openingsByWallId.putIfAbsent(hw.id, () => <WallOpening>[]).add(o);
+      }
+    }
     final objects = doc.objects;
 
     final wallHeightsM = <String, double>{
@@ -636,51 +641,63 @@ abstract final class Scene3DBuilder {
           final t2 = Vec3(c2.dx, c2.dy, hPx);
           final t3 = Vec3(c3.dx, c3.dy, hPx);
           final t4 = Vec3(c4.dx, c4.dy, hPx);
-          if (camera.isOutwardNormalFrontFacing(nSideA)) {
-            final pr1 = camera.project(b1);
-            final pr2 = camera.project(b2);
-            final pr3 = camera.project(t2);
-            final pr4 = camera.project(t1);
-            pushFace(
-              Face3D(
-                screenPoints: [pr1.$1, pr2.$1, pr3.$1, pr4.$1],
-                depth: (pr1.$2 + pr2.$2 + pr3.$2 + pr4.$2) / 4.0,
-                color: baseFillA,
-                borderColor: Colors.black26,
-                sourceWall: wall,
-                wallSideSign: 1,
-              ),
-            );
+          if (camera.isOutwardNormalFrontFacing(
+            nSideA,
+            faceCenter: (b1 + b2 + t2 + t1) * 0.25,
+          )) {
+            final pts = camera.projectClippedPolygon([b1, b2, t2, t1]);
+            if (pts != null && pts.length >= 3) {
+              final avgD =
+                  pts.fold<double>(0.0, (s, p) => s + p.$2) / pts.length;
+              pushFace(
+                Face3D(
+                  screenPoints: [for (final p in pts) p.$1],
+                  depth: avgD,
+                  color: baseFillA,
+                  borderColor: Colors.black26,
+                  sourceWall: wall,
+                  wallSideSign: 1,
+                ),
+              );
+            }
           }
-          if (camera.isOutwardNormalFrontFacing(nSideB)) {
-            final pr1 = camera.project(b3);
-            final pr2 = camera.project(b4);
-            final pr3 = camera.project(t4);
-            final pr4 = camera.project(t3);
-            pushFace(
-              Face3D(
-                screenPoints: [pr1.$1, pr2.$1, pr3.$1, pr4.$1],
-                depth: (pr1.$2 + pr2.$2 + pr3.$2 + pr4.$2) / 4.0,
-                color: baseFillB,
-                borderColor: Colors.black26,
-                sourceWall: wall,
-                wallSideSign: -1,
-              ),
-            );
+          if (camera.isOutwardNormalFrontFacing(
+            nSideB,
+            faceCenter: (b3 + b4 + t4 + t3) * 0.25,
+          )) {
+            final pts = camera.projectClippedPolygon([b3, b4, t4, t3]);
+            if (pts != null && pts.length >= 3) {
+              final avgD =
+                  pts.fold<double>(0.0, (s, p) => s + p.$2) / pts.length;
+              pushFace(
+                Face3D(
+                  screenPoints: [for (final p in pts) p.$1],
+                  depth: avgD,
+                  color: baseFillB,
+                  borderColor: Colors.black26,
+                  sourceWall: wall,
+                  wallSideSign: -1,
+                ),
+              );
+            }
           }
-          if (camera.isOutwardNormalFrontFacing(const Vec3(0, 0, 1))) {
-            final pr1 = camera.project(t1);
-            final pr2 = camera.project(t2);
-            final pr3 = camera.project(t3);
-            final pr4 = camera.project(t4);
-            pushFace(
-              Face3D(
-                screenPoints: [pr1.$1, pr2.$1, pr3.$1, pr4.$1],
-                depth: (pr1.$2 + pr2.$2 + pr3.$2 + pr4.$2) / 4.0,
-                color: const Color(0xFFF8FAFC),
-                borderColor: Colors.black26,
-              ),
-            );
+          if (camera.isOutwardNormalFrontFacing(
+            const Vec3(0, 0, 1),
+            faceCenter: (t1 + t2 + t3 + t4) * 0.25,
+          )) {
+            final pts = camera.projectClippedPolygon([t1, t2, t3, t4]);
+            if (pts != null && pts.length >= 3) {
+              final avgD =
+                  pts.fold<double>(0.0, (s, p) => s + p.$2) / pts.length;
+              pushFace(
+                Face3D(
+                  screenPoints: [for (final p in pts) p.$1],
+                  depth: avgD,
+                  color: const Color(0xFFF8FAFC),
+                  borderColor: Colors.black26,
+                ),
+              );
+            }
           }
         }
         continue;
@@ -781,22 +798,8 @@ abstract final class Scene3DBuilder {
                 (Offset(w.end.x, w.end.y) - wStart).distance < 12.0),
       );
 
-      // Find openings belonging to this wall
-      final wallOpenings = <WallOpening>[];
-      for (final op in openings) {
-        if (op.hostWallId == wall.id) {
-          wallOpenings.add(op);
-        } else if (op.hostWallId == null) {
-          final d = SegmentOps.distanceToSegment(
-            op.position,
-            wall.start,
-            wall.end,
-          );
-          if (d < 8.0) {
-            wallOpenings.add(op);
-          }
-        }
-      }
+      // Find openings belonging to this wall (canonical resolveOpeningHostWall)
+      final wallOpenings = openingsByWallId[wall.id] ?? const <WallOpening>[];
 
       final spans = buildMergedWallSpans(wall, wallOpenings, hPx);
       for (final seg in spans) {
@@ -939,15 +942,19 @@ abstract final class Scene3DBuilder {
           Vec3 outwardNormal,
           Color col,
         ) {
-          if (!camera.isOutwardNormalFrontFacing(outwardNormal)) return;
-          final pr1 = camera.project(v1);
-          final pr2 = camera.project(v2);
-          final pr3 = camera.project(v3);
-          final pr4 = camera.project(v4);
+          if (!camera.isOutwardNormalFrontFacing(
+            outwardNormal,
+            faceCenter: (v1 + v2 + v3 + v4) * 0.25,
+          )) {
+            return;
+          }
+          final pts = camera.projectClippedPolygon([v1, v2, v3, v4]);
+          if (pts == null || pts.length < 3) return;
+          final avgD = pts.fold<double>(0.0, (s, p) => s + p.$2) / pts.length;
           pushFace(
             Face3D(
-              screenPoints: [pr1.$1, pr2.$1, pr3.$1, pr4.$1],
-              depth: (pr1.$2 + pr2.$2 + pr3.$2 + pr4.$2) / 4.0,
+              screenPoints: [for (final p in pts) p.$1],
+              depth: avgD,
               color: col,
               borderColor: Colors.black26,
             ),
@@ -1185,62 +1192,80 @@ abstract final class Scene3DBuilder {
           final nEdge1 = dEdge1.distance > 0.5
               ? Vec3(dEdge1.dy / dEdge1.distance, -dEdge1.dx / dEdge1.distance, 0.0)
               : Vec3(n1.dx, n1.dy, 0.0);
-          if (camera.isOutwardNormalFrontFacing(nEdge1)) {
-            final prB1 = camera.project(Vec3(e1.dx, e1.dy, 0.0));
-            final prB2 = camera.project(Vec3(miterPt.dx, miterPt.dy, 0.0));
-            final prT2 = camera.project(Vec3(miterPt.dx, miterPt.dy, hPx));
-            final prT1 = camera.project(Vec3(e1.dx, e1.dy, hPx));
-            pushFace(
-              Face3D(
-                screenPoints: [prB1.$1, prB2.$1, prT2.$1, prT1.$1],
-                depth: (prB1.$2 + prB2.$2 + prT2.$2 + prT1.$2) / 4.0,
-                color: const Color(0xFFE2E8F0),
-                borderColor: Colors.black26,
-              ),
-            );
+          final e1b = Vec3(e1.dx, e1.dy, 0.0);
+          final mb = Vec3(miterPt.dx, miterPt.dy, 0.0);
+          final mt = Vec3(miterPt.dx, miterPt.dy, hPx);
+          final e1t = Vec3(e1.dx, e1.dy, hPx);
+          if (camera.isOutwardNormalFrontFacing(
+            nEdge1,
+            faceCenter: (e1b + mb + mt + e1t) * 0.25,
+          )) {
+            final pts = camera.projectClippedPolygon([e1b, mb, mt, e1t]);
+            if (pts != null && pts.length >= 3) {
+              pushFace(
+                Face3D(
+                  screenPoints: [for (final p in pts) p.$1],
+                  depth: pts.fold<double>(0.0, (s, p) => s + p.$2) / pts.length,
+                  color: const Color(0xFFE2E8F0),
+                  borderColor: Colors.black26,
+                ),
+              );
+            }
           }
 
           final dEdge2 = e2 - miterPt;
           final nEdge2 = dEdge2.distance > 0.5
               ? Vec3(dEdge2.dy / dEdge2.distance, -dEdge2.dx / dEdge2.distance, 0.0)
               : Vec3(n2.dx, n2.dy, 0.0);
-          if (camera.isOutwardNormalFrontFacing(nEdge2)) {
-            final prB2 = camera.project(Vec3(miterPt.dx, miterPt.dy, 0.0));
-            final prB3 = camera.project(Vec3(e2.dx, e2.dy, 0.0));
-            final prT3 = camera.project(Vec3(e2.dx, e2.dy, hPx));
-            final prT2 = camera.project(Vec3(miterPt.dx, miterPt.dy, hPx));
-            pushFace(
-              Face3D(
-                screenPoints: [prB2.$1, prB3.$1, prT3.$1, prT2.$1],
-                depth: (prB2.$2 + prB3.$2 + prT3.$2 + prT2.$2) / 4.0,
-                color: const Color(0xFFCBD5E1),
-                borderColor: Colors.black26,
-              ),
-            );
+          final e2b = Vec3(e2.dx, e2.dy, 0.0);
+          final e2t = Vec3(e2.dx, e2.dy, hPx);
+          if (camera.isOutwardNormalFrontFacing(
+            nEdge2,
+            faceCenter: (mb + e2b + e2t + mt) * 0.25,
+          )) {
+            final pts = camera.projectClippedPolygon([mb, e2b, e2t, mt]);
+            if (pts != null && pts.length >= 3) {
+              pushFace(
+                Face3D(
+                  screenPoints: [for (final p in pts) p.$1],
+                  depth: pts.fold<double>(0.0, (s, p) => s + p.$2) / pts.length,
+                  color: const Color(0xFFCBD5E1),
+                  borderColor: Colors.black26,
+                ),
+              );
+            }
           }
 
           const nTop = Vec3(0.0, 0.0, 1.0);
-          if (camera.isOutwardNormalFrontFacing(nTop)) {
-            final prN = camera.project(Vec3(node.dx, node.dy, hPx));
-            final prT1 = camera.project(Vec3(e1.dx, e1.dy, hPx));
-            final prT2 = camera.project(Vec3(miterPt.dx, miterPt.dy, hPx));
-            final prT3 = camera.project(Vec3(e2.dx, e2.dy, hPx));
-            pushFace(
-              Face3D(
-                screenPoints: [prN.$1, prT1.$1, prT2.$1, prT2.$1],
-                depth: (prN.$2 + prT1.$2 + prT2.$2) / 3.0,
-                color: const Color(0xFFF8FAFC),
-                borderColor: Colors.black26,
-              ),
-            );
-            pushFace(
-              Face3D(
-                screenPoints: [prN.$1, prT2.$1, prT3.$1, prT3.$1],
-                depth: (prN.$2 + prT2.$2 + prT3.$2) / 3.0,
-                color: const Color(0xFFF8FAFC),
-                borderColor: Colors.black26,
-              ),
-            );
+          final nt = Vec3(node.dx, node.dy, hPx);
+          if (camera.isOutwardNormalFrontFacing(
+            nTop,
+            faceCenter: (nt + e1t + mt + e2t) * 0.25,
+          )) {
+            final tri1 = camera.projectClippedPolygon([nt, e1t, mt]);
+            if (tri1 != null && tri1.length >= 3) {
+              pushFace(
+                Face3D(
+                  screenPoints: [for (final p in tri1) p.$1],
+                  depth:
+                      tri1.fold<double>(0.0, (s, p) => s + p.$2) / tri1.length,
+                  color: const Color(0xFFF8FAFC),
+                  borderColor: Colors.black26,
+                ),
+              );
+            }
+            final tri2 = camera.projectClippedPolygon([nt, mt, e2t]);
+            if (tri2 != null && tri2.length >= 3) {
+              pushFace(
+                Face3D(
+                  screenPoints: [for (final p in tri2) p.$1],
+                  depth:
+                      tri2.fold<double>(0.0, (s, p) => s + p.$2) / tri2.length,
+                  color: const Color(0xFFF8FAFC),
+                  borderColor: Colors.black26,
+                ),
+              );
+            }
           }
         }
       }
@@ -1448,10 +1473,28 @@ abstract final class Scene3DBuilder {
       for (final item in doc.electricalItems) {
         final isSelEl = item.id == selectedElectricalId;
         final zBottom = (item.heightFromFloorMm / 10.0).clamp(4.0, docWallHPx - 6.0);
-        final grpKey = ElectricalProCalculator.inferCircuitGroupCode(item);
-        final bool isLit = !effLightFilter ||
-            effActiveLights.contains(grpKey) ||
-            effActiveLights.contains(item.id);
+        final bool isLit = switch (item.type) {
+          ElectricalType.light =>
+            !effLightFilter || effActiveLights.contains(item.id),
+          ElectricalType.switchItem => () {
+            if (!effLightFilter) return true;
+            final linked = ElectricalProCalculator.resolveLinkedLightsForSwitch(
+              doc,
+              item,
+            );
+            if (linked.isNotEmpty) {
+              return linked.any((lt) => effActiveLights.contains(lt.id));
+            }
+            final grpKey = ElectricalProCalculator.inferCircuitGroupCode(item);
+            return doc.electricalItems.any(
+              (e) =>
+                  e.type == ElectricalType.light &&
+                  ElectricalProCalculator.inferCircuitGroupCode(e) == grpKey &&
+                  effActiveLights.contains(e.id),
+            );
+          }(),
+          ElectricalType.socket => true,
+        };
         if (item.type == ElectricalType.light) {
           final pos = Offset(item.position.x, item.position.y);
           final zLight = math.max(
@@ -1684,41 +1727,54 @@ abstract final class Scene3DBuilder {
 
       if (c.kind == ConstructiveKind.columnCircle) {
         final poly = c.toFootprintPolygon(circleSegments: 12);
-        final topPts = <Offset>[];
-        final topDepths = <double>[];
+        final topPoly3 = <Vec3>[
+          for (final a in poly) Vec3(a.x, a.y, z1),
+        ];
         for (int k = 0; k < poly.length; k++) {
           final a = poly[k];
           final b = poly[(k + 1) % poly.length];
           final edge = b - a;
           final n2 = Vec2(edge.y, -edge.x).normalized;
           final n3 = Vec3(n2.x, n2.y, 0.0);
-          final pb1 = camera.project(Vec3(a.x, a.y, z0));
-          final pb2 = camera.project(Vec3(b.x, b.y, z0));
-          final pt2 = camera.project(Vec3(b.x, b.y, z1));
-          final pt1 = camera.project(Vec3(a.x, a.y, z1));
-          topPts.add(pt1.$1);
-          topDepths.add(pt1.$2);
-          if (camera.isOutwardNormalFrontFacing(n3)) {
+          final vb1 = Vec3(a.x, a.y, z0);
+          final vb2 = Vec3(b.x, b.y, z0);
+          final vt2 = Vec3(b.x, b.y, z1);
+          final vt1 = Vec3(a.x, a.y, z1);
+          if (camera.isOutwardNormalFrontFacing(
+            n3,
+            faceCenter: (vb1 + vb2 + vt2 + vt1) * 0.25,
+          )) {
+            final sidePts = camera.projectClippedPolygon([vb1, vb2, vt2, vt1]);
+            if (sidePts != null && sidePts.length >= 3) {
+              pushFace(
+                Face3D(
+                  screenPoints: [for (final p in sidePts) p.$1],
+                  depth: sidePts.fold<double>(0.0, (s, p) => s + p.$2) /
+                      sidePts.length,
+                  color: const Color(0xFF94A3B8),
+                  borderColor: Colors.black26,
+                ),
+              );
+            }
+          }
+        }
+        if (topPoly3.length >= 3 &&
+            camera.isOutwardNormalFrontFacing(
+              const Vec3(0, 0, 1),
+              faceCenter: Vec3(c.position.x, c.position.y, z1),
+            )) {
+          final topPts = camera.projectClippedPolygon(topPoly3);
+          if (topPts != null && topPts.length >= 3) {
             pushFace(
               Face3D(
-                screenPoints: [pb1.$1, pb2.$1, pt2.$1, pt1.$1],
-                depth: (pb1.$2 + pb2.$2 + pt2.$2 + pt1.$2) / 4.0,
-                color: const Color(0xFF94A3B8),
+                screenPoints: [for (final p in topPts) p.$1],
+                depth:
+                    topPts.fold<double>(0.0, (s, p) => s + p.$2) / topPts.length,
+                color: const Color(0xFFCBD5E1),
                 borderColor: Colors.black26,
               ),
             );
           }
-        }
-        if (topPts.length >= 3 &&
-            camera.isOutwardNormalFrontFacing(const Vec3(0, 0, 1))) {
-          pushFace(
-            Face3D(
-              screenPoints: topPts,
-              depth: topDepths.reduce((a, b) => a + b) / topDepths.length,
-              color: const Color(0xFFCBD5E1),
-              borderColor: Colors.black26,
-            ),
-          );
         }
       } else {
         final rad = c.rotationDeg * math.pi / 180.0;
@@ -1763,8 +1819,12 @@ abstract final class Scene3DBuilder {
     final double invD = dPx > 1.0 ? 1.0 / dPx : 1.0;
     final double invH = hPx > 1.0 ? 1.0 / hPx : 1.0;
 
+    final worldPts = List<Vec3>.filled(mesh.vertices.length, Vec3.zero);
     final transformedScreens = List<Offset>.filled(mesh.vertices.length, Offset.zero);
     final transformedDepths = Float64List(mesh.vertices.length);
+    final isWalk = camera.mode == CameraMode3D.walkthrough && camera.eyePosCm != null;
+    final forwardZs = isWalk ? Float64List(mesh.vertices.length) : null;
+
     for (int i = 0; i < mesh.vertices.length; i++) {
       final lv = mesh.vertices[i];
       final lx = lv.x * wPx;
@@ -1772,17 +1832,45 @@ abstract final class Scene3DBuilder {
       final lz = lv.z * hPx;
       final wx = posX + lx * cosR - ly * sinR;
       final wy = posY + lx * sinR + ly * cosR;
-      final pr = camera.project(Vec3(wx, wy, lz));
-      transformedScreens[i] = pr.$1;
-      transformedDepths[i] = pr.$2;
+      final wp = Vec3(wx, wy, lz);
+      worldPts[i] = wp;
+      if (isWalk) {
+        final fz = (wp - camera.eyePosCm!).dot(camera.forward);
+        forwardZs![i] = fz;
+        if (fz >= Camera3D.nearPlaneCm) {
+          final pr = camera.project(wp);
+          transformedScreens[i] = pr.$1;
+          transformedDepths[i] = pr.$2;
+        }
+      } else {
+        final pr = camera.project(wp);
+        transformedScreens[i] = pr.$1;
+        transformedDepths[i] = pr.$2;
+      }
     }
 
-    // Collect front-facing triangles (fall back to double-sided if fewer than 10% pass)
-    final triRecords = <({int i0, int i1, int i2, double depth, int argb})>[];
-    final allTriRecords = <({int i0, int i1, int i2, double depth, int argb})>[];
+    // Collect front-facing triangles (fall back to double-sided if fewer than 8% pass)
+    final triRecords = <({
+      Offset p0,
+      Offset p1,
+      Offset p2,
+      double depth,
+      int argb,
+    })>[];
+    final allTriRecords = <({
+      Offset p0,
+      Offset p1,
+      Offset p2,
+      double depth,
+      int argb,
+    })>[];
 
     for (int fi = 0; fi < mesh.faces.length; fi++) {
       final tri = mesh.faces[fi];
+      final w0 = worldPts[tri.$1];
+      final w1 = worldPts[tri.$2];
+      final w2 = worldPts[tri.$3];
+
       final ln = mesh.faceNormals[fi];
       final snx = ln.x * invW;
       final sny = ln.y * invD;
@@ -1801,19 +1889,56 @@ abstract final class Scene3DBuilder {
       final litLightness =
           (hslBase.lightness * (0.58 + 0.50 * dotLight)).clamp(0.18, 0.92);
       final argb = hslBase.withLightness(litLightness).toColor().toARGB32();
+      final faceCenter = (w0 + w1 + w2) * (1.0 / 3.0);
+      final bool frontFacing = camera.isOutwardNormalFrontFacing(
+        Vec3(nx, ny, nz),
+        faceCenter: faceCenter,
+      );
+
+      if (isWalk) {
+        final fz0 = forwardZs![tri.$1];
+        final fz1 = forwardZs[tri.$2];
+        final fz2 = forwardZs[tri.$3];
+        if (fz0 < Camera3D.nearPlaneCm &&
+            fz1 < Camera3D.nearPlaneCm &&
+            fz2 < Camera3D.nearPlaneCm) {
+          continue;
+        }
+        if (fz0 < Camera3D.nearPlaneCm ||
+            fz1 < Camera3D.nearPlaneCm ||
+            fz2 < Camera3D.nearPlaneCm) {
+          final clipped = camera.projectClippedPolygon([w0, w1, w2]);
+          if (clipped == null || clipped.length < 3) continue;
+          for (int k = 1; k + 1 < clipped.length; k++) {
+            final depth =
+                (clipped[0].$2 + clipped[k].$2 + clipped[k + 1].$2) / 3.0;
+            final rec = (
+              p0: clipped[0].$1,
+              p1: clipped[k].$1,
+              p2: clipped[k + 1].$1,
+              depth: depth,
+              argb: argb,
+            );
+            allTriRecords.add(rec);
+            if (frontFacing) triRecords.add(rec);
+          }
+          continue;
+        }
+      }
+
       final depth = (transformedDepths[tri.$1] +
               transformedDepths[tri.$2] +
               transformedDepths[tri.$3]) /
           3.0;
       final rec = (
-        i0: tri.$1,
-        i1: tri.$2,
-        i2: tri.$3,
+        p0: transformedScreens[tri.$1],
+        p1: transformedScreens[tri.$2],
+        p2: transformedScreens[tri.$3],
         depth: depth,
         argb: argb,
       );
       allTriRecords.add(rec);
-      if (camera.isOutwardNormalFrontFacing(Vec3(nx, ny, nz))) {
+      if (frontFacing) {
         triRecords.add(rec);
       }
     }
@@ -1833,16 +1958,13 @@ abstract final class Scene3DBuilder {
     for (int ti = 0; ti < triCount; ti++) {
       final r = active[ti];
       sumDepth += r.depth;
-      final p0 = transformedScreens[r.i0];
-      final p1 = transformedScreens[r.i1];
-      final p2 = transformedScreens[r.i2];
       final basePos = ti * 6;
-      positions[basePos] = p0.dx;
-      positions[basePos + 1] = p0.dy;
-      positions[basePos + 2] = p1.dx;
-      positions[basePos + 3] = p1.dy;
-      positions[basePos + 4] = p2.dx;
-      positions[basePos + 5] = p2.dy;
+      positions[basePos] = r.p0.dx;
+      positions[basePos + 1] = r.p0.dy;
+      positions[basePos + 2] = r.p1.dx;
+      positions[basePos + 3] = r.p1.dy;
+      positions[basePos + 4] = r.p2.dx;
+      positions[basePos + 5] = r.p2.dy;
 
       final baseCol = ti * 3;
       colors[baseCol] = r.argb;

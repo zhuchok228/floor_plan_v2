@@ -57,3 +57,4 @@ flutter:
     - assets/models/plumbing/
     - assets/models/decor/
     - assets/models/electrical/
+    - assets/web3d/

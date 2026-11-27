@@ -194,6 +194,11 @@ class ValidationPanel extends StatelessWidget {
           SelectionEntityType.interiorObject,
           firstId,
         );
+      } else if (doc.engineeringItems.any((e) => e.id == firstId)) {
+        controller.selectionStore.selectSingle(
+          SelectionEntityType.engineering,
+          firstId,
+        );
       }
     }
   }

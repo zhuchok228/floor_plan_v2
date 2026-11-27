@@ -50,10 +50,20 @@ abstract final class TileElevationBuilder {
     final holes = <List<Vec2>>[];
 
     for (final op in allOpenings) {
-      final bool isHosted = op.hostWallId == wall.id ||
-          (op.hostWallId == null &&
-              SegmentOps.distanceToSegment(op.position, wall.start, wall.end) <=
-                  math.max(15.0, wall.totalEffectiveThicknessCm));
+      bool isHosted = op.hostWallId == wall.id;
+      if (!isHosted && op.hostWallId == null) {
+        Wall? best;
+        double bestDist = double.infinity;
+        for (final w in allWalls) {
+          final d = SegmentOps.distanceToSegment(op.position, w.start, w.end);
+          final limit = math.max(15.0, w.totalEffectiveThicknessCm);
+          if (d <= limit && d < bestDist) {
+            bestDist = d;
+            best = w;
+          }
+        }
+        isHosted = best?.id == wall.id;
+      }
       if (!isHosted) continue;
 
       final t = op.tAlongWall ??

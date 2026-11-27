@@ -11,7 +11,6 @@ import '../../app/ui_chrome_store.dart';
 import '../../app/viewport_store.dart';
 import '../../core/geometry/clearance_ops.dart';
 import '../../core/geometry/electrical_snap.dart';
-import '../../core/geometry/segment_ops.dart';
 import '../../core/geometry/topology_ops.dart';
 import '../../core/geometry/validation_service.dart';
 import '../../core/geometry/vec2.dart';
@@ -219,23 +218,7 @@ class CadDerivedGeometryCache {
     final nextOpenings =
         <String, ({Wall? hostWall, bool plusYIsInterior})>{};
     for (final op in doc.openings) {
-      Wall? host;
-      if (op.hostWallId != null) {
-        host = wallById[op.hostWallId!];
-      }
-      if (host == null) {
-        for (final w in doc.walls) {
-          final proj = SegmentOps.projectPointOnSegment(
-            op.position,
-            w.start,
-            w.end,
-          );
-          if ((proj - op.position).length <= w.totalEffectiveThicknessCm) {
-            host = w;
-            break;
-          }
-        }
-      }
+      final Wall? host = doc.resolveOpeningHostWall(op);
       bool plusYIsInterior = false;
       if (op.type == OpeningType.window) {
         final double wallThick =
@@ -1437,6 +1420,17 @@ class Cad2DPainter extends CustomPainter {
           canvasScale,
           textCache,
         );
+      } else if (uiChromeStore.pendingEngineeringPreset != null) {
+        EngineeringPainter.paintPipePreview(
+          canvas,
+          start: pStart,
+          end: pEnd,
+          kind: uiChromeStore.pendingEngineeringPreset!.kind,
+          canvasScale: canvasScale,
+          unitFormat: doc.unitFormat,
+          isDarkTheme: isDarkTheme,
+          textCache: textCache,
+        );
       }
     }
 
@@ -1481,6 +1475,8 @@ class Cad2DPainter extends CustomPainter {
       isDarkTheme: isDarkTheme,
       phaseFilter: phaseFilter,
       textCache: textCache,
+      selectedEngineeringIds: selectionStore.selectedEngineeringIds,
+      selectedHeatedFloorIds: selectionStore.selectedHeatedFloorIds,
     );
 
     // 10. Electrical items, cable routing, switch links & preview

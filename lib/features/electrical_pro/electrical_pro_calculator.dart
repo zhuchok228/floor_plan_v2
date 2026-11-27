@@ -159,19 +159,86 @@ abstract final class ElectricalProCalculator {
   static const double panelHeightMm = 1500.0;
   static const double reserveMultiplier = 1.15;
 
-  static ElectricalCircuitPreset presetForCode(String? code) {
-    if (code != null && code.isNotEmpty) {
+  static ElectricalCircuitPreset presetForCode(
+    String? code, {
+    List<ElectricalItem>? items,
+  }) {
+    final trimmed = code?.trim() ?? '';
+    if (trimmed.isNotEmpty) {
       for (final p in kElectricalCircuitPresets) {
-        if (p.code == code || code.startsWith(p.code)) return p;
+        if (p.code == trimmed ||
+            trimmed.startsWith('${p.code} ') ||
+            trimmed.startsWith('${p.code}(')) {
+          return p;
+        }
       }
+      final hasPower = items != null &&
+          items.any((e) => e.subType.toLowerCase().contains('power'));
+      if (hasPower) {
+        return ElectricalCircuitPreset(
+          code: trimmed,
+          labelRu: '$trimmed Силовая (32А, 3×6 + УЗО)',
+          breakerAmps: 32,
+          cableGauge: '3×6',
+          requiresRcd: true,
+          colorArgb: 0xFFEF4444,
+        );
+      }
+      final hasWet = items != null &&
+          items.any((e) {
+            final sub = e.subType.toLowerCase();
+            return sub.contains('ip44') || sub.contains('kitchen');
+          });
+      if (hasWet) {
+        return ElectricalCircuitPreset(
+          code: trimmed,
+          labelRu: '$trimmed Мокрая зона (16А, 3×2.5 + УЗО)',
+          breakerAmps: 16,
+          cableGauge: '3×2.5',
+          requiresRcd: true,
+          colorArgb: 0xFF06B6D4,
+        );
+      }
+      final onlyLighting = items != null &&
+          items.isNotEmpty &&
+          items.every(
+            (e) =>
+                e.type == ElectricalType.light ||
+                e.type == ElectricalType.switchItem,
+          );
+      if (onlyLighting) {
+        return ElectricalCircuitPreset(
+          code: trimmed,
+          labelRu: '$trimmed Свет (10А, 3×1.5)',
+          breakerAmps: 10,
+          cableGauge: '3×1.5',
+          requiresRcd: false,
+          colorArgb: 0xFFF59E0B,
+        );
+      }
+      return ElectricalCircuitPreset(
+        code: trimmed,
+        labelRu: '$trimmed Розетки (16А, 3×2.5)',
+        breakerAmps: 16,
+        cableGauge: '3×2.5',
+        requiresRcd: false,
+        colorArgb: 0xFF0EA5E9,
+      );
     }
     return kElectricalCircuitPresets[1];
   }
 
   static String inferCircuitGroupCode(ElectricalItem item) {
-    final explicit = item.circuitGroupId;
+    final explicit = item.circuitGroupId?.trim();
     if (explicit != null && explicit.isNotEmpty) {
-      return presetForCode(explicit).code;
+      for (final p in kElectricalCircuitPresets) {
+        if (p.code == explicit ||
+            explicit.startsWith('${p.code} ') ||
+            explicit.startsWith('${p.code}(')) {
+          return p.code;
+        }
+      }
+      return explicit;
     }
     if (item.type == ElectricalType.light ||
         item.type == ElectricalType.switchItem) {
@@ -273,7 +340,7 @@ abstract final class ElectricalProCalculator {
     // One vertical panel trunk rise per active circuit group
     final panelRiseM = math.max(0.0, wallH - panelHeightMm / 1000.0);
     for (final grp in activeGroups) {
-      final preset = presetForCode(grp);
+      final preset = presetForCode(grp, items: itemsByGroup[grp]);
       if (preset.cableGauge == '3×1.5') {
         raw3x15 += panelRiseM;
       } else if (preset.cableGauge == '3×6') {
@@ -286,7 +353,7 @@ abstract final class ElectricalProCalculator {
 
     for (final item in activeItems) {
       final grp = inferCircuitGroupCode(item);
-      final preset = presetForCode(grp);
+      final preset = presetForCode(grp, items: itemsByGroup[grp]);
       final corner = Vec2(item.position.x, panel.origin.y);
       final pts = <Vec2>[
         panel.origin,
@@ -383,10 +450,29 @@ abstract final class ElectricalProCalculator {
         ungrouped.add(e);
         continue;
       }
-      final wallLen = (wall.end - wall.start).length;
-      final t = e.tAlongWall ??
-          SegmentOps.projectTOnSegment(e.position, wall.start, wall.end);
-      final key = '${wall.id}|${e.sideSign >= 0 ? 1 : -1}';
+      final wallVec = wall.end - wall.start;
+      final wallLen = wallVec.length;
+      if (wallLen < 1e-4) {
+        ungrouped.add(e);
+        continue;
+      }
+      final bool isBoundToWall = e.hostWallId == wall.id;
+      final t = (isBoundToWall && e.tAlongWall != null)
+          ? e.tAlongWall!
+          : SegmentOps.projectTOnSegment(e.position, wall.start, wall.end);
+      final int sideSign;
+      if (isBoundToWall) {
+        sideSign = e.sideSign >= 0 ? 1 : -1;
+      } else {
+        final proj = SegmentOps.projectPointOnSegment(
+          e.position,
+          wall.start,
+          wall.end,
+        );
+        final norm = Vec2(-wallVec.y / wallLen, wallVec.x / wallLen);
+        sideSign = (e.position - proj).dot(norm) >= 0 ? 1 : -1;
+      }
+      final key = '${wall.id}|$sideSign';
       byWallSide
           .putIfAbsent(key, () => [])
           .add((item: e, distCm: t * wallLen));
@@ -469,7 +555,9 @@ abstract final class ElectricalProCalculator {
     ];
 
     int used = 4;
+    final presetCodes = <String>{};
     for (final preset in kElectricalCircuitPresets) {
+      presetCodes.add(preset.code);
       if (!activeGroups.contains(preset.code)) continue;
       final count = itemsByGroup[preset.code]?.length ?? 0;
       if (preset.requiresRcd) {
@@ -487,6 +575,33 @@ abstract final class ElectricalProCalculator {
         DinBreakerRow(
           code: preset.code,
           title: '${preset.labelRu} ($count т.)',
+          spec: '1P C${preset.breakerAmps}А',
+          modules: 1,
+        ),
+      );
+      used += 1;
+    }
+
+    final customGroups =
+        activeGroups.where((g) => !presetCodes.contains(g)).toList()..sort();
+    for (final grp in customGroups) {
+      final groupItems = itemsByGroup[grp] ?? const <ElectricalItem>[];
+      final preset = presetForCode(grp, items: groupItems);
+      if (preset.requiresRcd) {
+        rows.add(
+          DinBreakerRow(
+            code: 'QD-$grp',
+            title: 'УЗО / Дифавтомат $grp (30мА)',
+            spec: '2P ${preset.breakerAmps}А / 30мА',
+            modules: 2,
+          ),
+        );
+        used += 2;
+      }
+      rows.add(
+        DinBreakerRow(
+          code: grp,
+          title: '${preset.labelRu} (${groupItems.length} т.)',
           spec: '1P C${preset.breakerAmps}А',
           modules: 1,
         ),

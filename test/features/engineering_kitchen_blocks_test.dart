@@ -1,8 +1,11 @@
 import 'dart:convert';
+import 'dart:ui' show Offset, Rect, Size;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:floor_plan/app/selection_store.dart';
 import 'package:floor_plan/core/geometry/vec2.dart';
 import 'package:floor_plan/domain/commands/block_commands.dart';
+import 'package:floor_plan/domain/commands/document_commands.dart';
 import 'package:floor_plan/domain/commands/engineering_commands.dart';
 import 'package:floor_plan/domain/models/custom_block.dart';
 import 'package:floor_plan/domain/models/editor_enums.dart';
@@ -15,6 +18,9 @@ import 'package:floor_plan/domain/models/wall.dart';
 import 'package:floor_plan/domain/models/wall_opening.dart';
 import 'package:floor_plan/engine/cad_2d/cad_2d_painter.dart' show CadDerivedGeometryCache;
 import 'package:floor_plan/engine/cad_2d/selection_hit_tester.dart';
+import 'package:floor_plan/engine/render_3d/camera_3d.dart';
+import 'package:floor_plan/engine/render_3d/scene_3d_hit_tester.dart';
+import 'package:floor_plan/engine/render_3d/scene_builder_3d.dart';
 import 'package:floor_plan/features/engineering/engineering_calculator.dart';
 import 'package:floor_plan/features/estimate/snapshot_comparison.dart';
 import 'package:floor_plan/features/kitchen_builder/kitchen_generator.dart';
@@ -256,6 +262,203 @@ void main() {
       expect(dxf, contains('A-DOOR'));
       final svg = SvgExporter.exportPlan(doc);
       expect(svg, contains('<svg'));
+    });
+
+    test('CHAL-M6-05 & Rev #5: 10 cm demolish wall + 12 cm offset unhosted opening hides consistently across 2D, 3D, DXF & SVG', () {
+      final doc = ProjectDocument(
+        renovationPhaseFilter: RenovationPhaseFilter.afterFinal,
+      );
+      final wDemo = Wall(
+        const Vec2(0, 0),
+        const Vec2(400, 0),
+        thicknessCm: 10.0,
+        status: RenovationStatus.demolish,
+      );
+      final op = WallOpening(
+        type: OpeningType.door,
+        subtypeName: 'door_single',
+        position: const Vec2(200, 12), // 12 cm from centerline (<= max(15, 10))
+        widthMeters: 0.9,
+        hostWallId: null,
+      );
+      doc.walls.add(wDemo);
+      doc.openings.add(op);
+
+      expect(doc.resolveOpeningHostWall(op)?.id, wDemo.id);
+
+      final cache2d = CadDerivedGeometryCache();
+      cache2d.ensureUpdated(
+        doc,
+        1,
+        phaseFilter: RenovationPhaseFilter.afterFinal,
+      );
+      expect(cache2d.openingBindings[op.id]?.hostWall?.id, wDemo.id);
+
+      final hit2d = SelectionHitTester.hitTestTap(
+        worldPos: const Offset(200, 12),
+        canvasScale: 1.0,
+        doc: doc,
+        derivedCache: cache2d,
+        phaseFilter: RenovationPhaseFilter.afterFinal,
+      );
+      expect(hit2d, isA<HitEmptyCanvas>());
+
+      final cam = Camera3D.fromViewport(
+        size: const Size(1280, 720),
+        yaw: -0.65,
+        pitch: 0.72,
+        zoom: 1.0,
+        pan: Offset.zero,
+        pivot: const Offset(200, 0),
+      );
+      final cache3d = Scene3DCache();
+      addTearDown(cache3d.dispose);
+      final scene3d = Scene3DBuilder.buildScene(
+        doc: doc,
+        camera: cam,
+        cache: cache3d,
+        wallViewMode: WallViewMode3D.fullWalls,
+        effectiveDocWallHeightM: 2.7,
+        selectedWall: null,
+        selectedWallSide: null,
+        selectedObjectId: null,
+        selectedOpeningId: null,
+        selectedElectricalId: null,
+        resolveImage: (_) => null,
+        resolveMesh: (_) => null,
+        phaseFilter: RenovationPhaseFilter.afterFinal,
+      );
+      expect(scene3d.faces, isEmpty);
+
+      final hit3d = Scene3DHitTester.hitTest(
+        const Offset(640, 400),
+        doc: doc,
+        camera: cam,
+        wallViewMode: WallViewMode3D.fullWalls,
+        effectiveDocWallHeightM: 2.7,
+        phaseFilter: RenovationPhaseFilter.afterFinal,
+      );
+      expect(hit3d, isNull);
+
+      final dxf = DxfExporter.export(doc);
+      final dxfEntities = dxf.split('ENTITIES').last;
+      expect(dxfEntities.contains('A-DOOR'), isFalse);
+      final svg = SvgExporter.exportPlan(doc);
+      expect(svg.contains('#92400e'), isFalse);
+    });
+
+    test('Rev #4 Unit: EngineeringItem & HeatedFloorZone hit-testing, marquee, SelectionStore & UpdateHeatedFloorZoneCommand', () {
+      final doc = ProjectDocument();
+      final drainPipe = EngineeringItem(
+        id: 'pipe_1',
+        system: EngineeringSystem.plumbing,
+        kind: EngineeringKind.pipeDrain50,
+        name: 'Слив Ø50',
+        position: const Vec2(50, 50),
+        endPosition: const Vec2(200, 50),
+        diameterMm: 50,
+        slopeCmPerM: 1.0,
+      );
+      final rad = EngineeringItem(
+        id: 'rad_1',
+        system: EngineeringSystem.hvac,
+        kind: EngineeringKind.radiator,
+        name: 'Радиатор',
+        position: const Vec2(300, 120),
+        powerWatts: 1000,
+      );
+      final hf = HeatedFloorZone(
+        id: 'hf_1',
+        zoneId: 'z_1',
+        name: 'Тёплый пол',
+        polygon: const [
+          Vec2(100, 150),
+          Vec2(250, 150),
+          Vec2(250, 280),
+          Vec2(100, 280),
+        ],
+        netAreaSqM: 1.95,
+        wattagePerSqM: 150.0,
+        totalWatts: 293.0,
+      );
+      doc.engineeringItems.addAll([drainPipe, rad]);
+      doc.heatedFloorZones.add(hf);
+
+      final cache = CadDerivedGeometryCache();
+      cache.ensureUpdated(doc, 1);
+
+      expect(
+        SelectionHitTester.hitTestTap(
+          worldPos: const Offset(120, 52),
+          canvasScale: 1.0,
+          doc: doc,
+          derivedCache: cache,
+        ),
+        isA<HitEngineeringItem>(),
+      );
+      expect(
+        SelectionHitTester.hitTestTap(
+          worldPos: const Offset(305, 120),
+          canvasScale: 1.0,
+          doc: doc,
+          derivedCache: cache,
+        ),
+        isA<HitEngineeringItem>(),
+      );
+      expect(
+        SelectionHitTester.hitTestTap(
+          worldPos: const Offset(175, 210),
+          canvasScale: 1.0,
+          doc: doc,
+          derivedCache: cache,
+        ),
+        isA<HitHeatedFloorZone>(),
+      );
+
+      // Layer visibility gates hit-testing
+      doc.layerSettings.showPlumbingLayer = false;
+      expect(
+        SelectionHitTester.hitTestTap(
+          worldPos: const Offset(120, 52),
+          canvasScale: 1.0,
+          doc: doc,
+          derivedCache: cache,
+        ),
+        isA<HitEmptyCanvas>(),
+      );
+      doc.layerSettings.showPlumbingLayer = true;
+
+      final marquee = SelectionHitTester.computeMarqueeSelection(
+        marqueeWorld: const Rect.fromLTRB(40, 40, 350, 300),
+        isLeftToRight: true,
+        canvasScale: 1.0,
+        doc: doc,
+      );
+      expect(marquee.engineeringIds, {'pipe_1', 'rad_1'});
+      expect(marquee.heatedFloorIds, {'hf_1'});
+
+      final sel = SelectionStore();
+      sel.selectSingle(SelectionEntityType.engineering, 'pipe_1');
+      expect(sel.primaryEngineeringId, 'pipe_1');
+
+      final updHf = UpdateHeatedFloorZoneCommand(
+        zoneId: 'hf_1',
+        name: 'Пол ванной',
+        wattagePerSqM: 200.0,
+      );
+      updHf.execute(doc);
+      expect(doc.heatedFloorZones.single.name, 'Пол ванной');
+      expect(doc.heatedFloorZones.single.totalWatts, 390.0);
+      updHf.undo(doc);
+      expect(doc.heatedFloorZones.single.wattagePerSqM, 150.0);
+
+      final clearCmd = ClearProjectCommand();
+      clearCmd.execute(doc);
+      sel.pruneMissing(doc);
+      expect(sel.hasAnySelection, isFalse);
+      clearCmd.undo(doc);
+      expect(doc.engineeringItems.length, 2);
+      expect(doc.heatedFloorZones.length, 1);
     });
   });
 }

@@ -107,6 +107,33 @@ abstract final class Scene3DHitTester {
     final wallGeos = visibleWalls.map((w) => w.toGeo()).toList();
     final docWallHPx = math.max(25.0, effectiveDocWallHeightM * 100.0);
 
+    final isWalk =
+        camera.mode == CameraMode3D.walkthrough && camera.eyePosCm != null;
+    bool isPointInFront(Vec3 pt) =>
+        !isWalk || (pt - camera.eyePosCm!).dot(camera.forward) >= Camera3D.nearPlaneCm;
+
+    void addClippedQuadCandidate({
+      required HitResult3D Function(double depth) makeResult,
+      required List<Vec3> worldPts,
+      Offset? circleCenter,
+      double circleRadius = 0.0,
+      double depthBias = 0.0,
+    }) {
+      final proj = camera.projectClippedPolygon(worldPts);
+      if (proj == null || proj.length < 3) return;
+      final avg = proj.fold<double>(0.0, (s, p) => s + p.$2) / proj.length + depthBias;
+      candidates.add(
+        _HitCandidate3D(
+          result: makeResult(avg),
+          screenPoly: [for (final p in proj) p.$1],
+          cornerDepths: [for (final p in proj) p.$2],
+          circleCenter: circleCenter,
+          circleRadius: circleRadius,
+          depthBias: depthBias,
+        ),
+      );
+    }
+
     void addBoxCandidates({
       required HitResult3D Function(double depth) makeResult,
       required Offset p1,
@@ -128,31 +155,27 @@ abstract final class Scene3DHitTester {
       final c3 = p2 - n * halfD;
       final c4 = p1 - n * halfD;
 
-      final b1 = camera.project(Vec3(c1.dx, c1.dy, z0));
-      final b2 = camera.project(Vec3(c2.dx, c2.dy, z0));
-      final b3 = camera.project(Vec3(c3.dx, c3.dy, z0));
-      final b4 = camera.project(Vec3(c4.dx, c4.dy, z0));
-      final t1 = camera.project(Vec3(c1.dx, c1.dy, z1));
-      final t2 = camera.project(Vec3(c2.dx, c2.dy, z1));
-      final t3 = camera.project(Vec3(c3.dx, c3.dy, z1));
-      final t4 = camera.project(Vec3(c4.dx, c4.dy, z1));
+      final b1 = Vec3(c1.dx, c1.dy, z0);
+      final b2 = Vec3(c2.dx, c2.dy, z0);
+      final b3 = Vec3(c3.dx, c3.dy, z0);
+      final b4 = Vec3(c4.dx, c4.dy, z0);
+      final t1 = Vec3(c1.dx, c1.dy, z1);
+      final t2 = Vec3(c2.dx, c2.dy, z1);
+      final t3 = Vec3(c3.dx, c3.dy, z1);
+      final t4 = Vec3(c4.dx, c4.dy, z1);
 
       final boxFaces = [
-        (b1, b2, t2, t1),
-        (b2, b3, t3, t2),
-        (b3, b4, t4, t3),
-        (b4, b1, t1, t4),
-        (t1, t2, t3, t4),
+        [b1, b2, t2, t1],
+        [b2, b3, t3, t2],
+        [b3, b4, t4, t3],
+        [b4, b1, t1, t4],
+        [t1, t2, t3, t4],
       ];
       for (final f in boxFaces) {
-        final avg = (f.$1.$2 + f.$2.$2 + f.$3.$2 + f.$4.$2) / 4.0 + depthBias;
-        candidates.add(
-          _HitCandidate3D(
-            result: makeResult(avg),
-            screenPoly: [f.$1.$1, f.$2.$1, f.$3.$1, f.$4.$1],
-            cornerDepths: [f.$1.$2, f.$2.$2, f.$3.$2, f.$4.$2],
-            depthBias: depthBias,
-          ),
+        addClippedQuadCandidate(
+          makeResult: makeResult,
+          worldPts: f,
+          depthBias: depthBias,
         );
       }
     }
@@ -179,25 +202,26 @@ abstract final class Scene3DHitTester {
             z0: zLight - 4.0,
             z1: zLight,
           );
-          final prCenter = camera.project(Vec3(pos.dx, pos.dy, zCenter));
-          final topP1 = camera.project(Vec3(pos.dx - 10, pos.dy - 10, zLight));
-          final topP2 = camera.project(Vec3(pos.dx + 10, pos.dy - 10, zLight));
-          final topP3 = camera.project(Vec3(pos.dx + 10, pos.dy + 10, zLight));
-          final topP4 = camera.project(Vec3(pos.dx - 10, pos.dy + 10, zLight));
-          candidates.add(
-            _HitCandidate3D(
-              result: HitResult3D(
+          final centerWorld = Vec3(pos.dx, pos.dy, zCenter);
+          if (isPointInFront(centerWorld)) {
+            final prCenter = camera.project(centerWorld);
+            addClippedQuadCandidate(
+              makeResult: (d) => HitResult3D(
                 type: HitEntity3DType.electrical,
                 id: item.id,
                 depth: prCenter.$2 + 0.25,
               ),
-              screenPoly: [topP1.$1, topP2.$1, topP3.$1, topP4.$1],
-              cornerDepths: [topP1.$2, topP2.$2, topP3.$2, topP4.$2],
+              worldPts: [
+                Vec3(pos.dx - 10, pos.dy - 10, zLight),
+                Vec3(pos.dx + 10, pos.dy - 10, zLight),
+                Vec3(pos.dx + 10, pos.dy + 10, zLight),
+                Vec3(pos.dx - 10, pos.dy + 10, zLight),
+              ],
               circleCenter: prCenter.$1,
               circleRadius: 14.0,
               depthBias: 0.25,
-            ),
-          );
+            );
+          }
         } else {
           final zBottom =
               (item.heightFromFloorMm / 10.0).clamp(4.0, docWallHPx - 6.0);
@@ -245,32 +269,43 @@ abstract final class Scene3DHitTester {
             z1: zTop,
           );
 
-          final prCenter =
-              camera.project(Vec3(mountPos.dx, mountPos.dy, zCenter));
-          final prFront =
-              camera.project(Vec3(frontPos.dx, frontPos.dy, zCenter));
-          final fp1 = frontPos - dirVec * 4.5;
-          final fp2 = frontPos + dirVec * 4.5;
-          final fpr1 = camera.project(Vec3(fp1.dx, fp1.dy, zBottom));
-          final fpr2 = camera.project(Vec3(fp2.dx, fp2.dy, zBottom));
-          final fpr3 = camera.project(Vec3(fp2.dx, fp2.dy, zTop));
-          final fpr4 = camera.project(Vec3(fp1.dx, fp1.dy, zTop));
-          candidates.add(
-            _HitCandidate3D(
-              result: HitResult3D(
+          final centerWorld = Vec3(mountPos.dx, mountPos.dy, zCenter);
+          if (isPointInFront(centerWorld)) {
+            final prCenter = camera.project(centerWorld);
+            final prFront = camera.project(
+              Vec3(frontPos.dx, frontPos.dy, zCenter),
+            );
+            final fp1 = frontPos - dirVec * 4.5;
+            final fp2 = frontPos + dirVec * 4.5;
+            addClippedQuadCandidate(
+              makeResult: (_) => HitResult3D(
                 type: HitEntity3DType.electrical,
                 id: item.id,
                 depth: prFront.$2 + 0.25,
               ),
-              screenPoly: [fpr1.$1, fpr2.$1, fpr3.$1, fpr4.$1],
-              cornerDepths: [fpr1.$2, fpr2.$2, fpr3.$2, fpr4.$2],
+              worldPts: [
+                Vec3(fp1.dx, fp1.dy, zBottom),
+                Vec3(fp2.dx, fp2.dy, zBottom),
+                Vec3(fp2.dx, fp2.dy, zTop),
+                Vec3(fp1.dx, fp1.dy, zTop),
+              ],
               circleCenter: prCenter.$1,
               circleRadius: 14.0,
               depthBias: 0.25,
-            ),
-          );
+            );
+          }
         }
       }
+    }
+
+    final openingsByWallId = <String, List<WallOpening>>{};
+    for (final op in doc.openings) {
+      if (!isStatusVisibleInPhase(op.status, activePhase)) continue;
+      final hw = doc.resolveOpeningHostWall(op);
+      if (hw == null || !isStatusVisibleInPhase(hw.status, activePhase)) {
+        continue;
+      }
+      openingsByWallId.putIfAbsent(hw.id, () => <WallOpening>[]).add(op);
     }
 
     // 2. Walls (merged spans around openings) & Openings
@@ -297,18 +332,7 @@ abstract final class Scene3DHitTester {
       );
       final hPx = effH * 100.0;
 
-      final wallOpenings = <WallOpening>[];
-      for (final op in doc.openings) {
-        if (!isStatusVisibleInPhase(op.status, activePhase)) continue;
-        if (op.hostWallId == wall.id) {
-          wallOpenings.add(op);
-        } else if (op.hostWallId == null) {
-          if (SegmentOps.distanceToSegment(op.position, wall.start, wall.end) <
-              8.0) {
-            wallOpenings.add(op);
-          }
-        }
-      }
+      final wallOpenings = openingsByWallId[wall.id] ?? const <WallOpening>[];
 
       // Openings hit quads
       for (final op in wallOpenings) {
@@ -337,21 +361,19 @@ abstract final class Scene3DHitTester {
           final shift = unitNorm * offsetNorm;
           final q1 = p1 + shift;
           final q2 = p2 + shift;
-          final pr1 = camera.project(Vec3(q1.dx, q1.dy, sillPx));
-          final pr2 = camera.project(Vec3(q2.dx, q2.dy, sillPx));
-          final pr3 = camera.project(Vec3(q2.dx, q2.dy, topPx));
-          final pr4 = camera.project(Vec3(q1.dx, q1.dy, topPx));
-          candidates.add(
-            _HitCandidate3D(
-              result: HitResult3D(
-                type: HitEntity3DType.opening,
-                id: op.id,
-                depth: (pr1.$2 + pr2.$2 + pr3.$2 + pr4.$2) / 4.0 + 0.20,
-              ),
-              screenPoly: [pr1.$1, pr2.$1, pr3.$1, pr4.$1],
-              cornerDepths: [pr1.$2, pr2.$2, pr3.$2, pr4.$2],
-              depthBias: 0.20,
+          addClippedQuadCandidate(
+            makeResult: (d) => HitResult3D(
+              type: HitEntity3DType.opening,
+              id: op.id,
+              depth: d,
             ),
+            worldPts: [
+              Vec3(q1.dx, q1.dy, sillPx),
+              Vec3(q2.dx, q2.dy, sillPx),
+              Vec3(q2.dx, q2.dy, topPx),
+              Vec3(q1.dx, q1.dy, topPx),
+            ],
+            depthBias: 0.20,
           );
         }
 
@@ -368,44 +390,48 @@ abstract final class Scene3DHitTester {
         final p1 = wStart + dir * seg.sDist;
         final p2 = wStart + dir * seg.eDist;
 
-        if (camera.isOutwardNormalFrontFacing(nSideA)) {
-          final c1 = p1 + unitNorm * halfA;
-          final c2 = p2 + unitNorm * halfA;
-          final pr1 = camera.project(Vec3(c1.dx, c1.dy, seg.zBottom));
-          final pr2 = camera.project(Vec3(c2.dx, c2.dy, seg.zBottom));
-          final pr3 = camera.project(Vec3(c2.dx, c2.dy, seg.zTop));
-          final pr4 = camera.project(Vec3(c1.dx, c1.dy, seg.zTop));
-          candidates.add(
-            _HitCandidate3D(
-              result: HitResult3D(
-                type: HitEntity3DType.wall,
-                id: wall.id,
-                wallSideSign: 1,
-                depth: (pr1.$2 + pr2.$2 + pr3.$2 + pr4.$2) / 4.0,
-              ),
-              screenPoly: [pr1.$1, pr2.$1, pr3.$1, pr4.$1],
-              cornerDepths: [pr1.$2, pr2.$2, pr3.$2, pr4.$2],
+        final c1 = p1 + unitNorm * halfA;
+        final c2 = p2 + unitNorm * halfA;
+        final wA = [
+          Vec3(c1.dx, c1.dy, seg.zBottom),
+          Vec3(c2.dx, c2.dy, seg.zBottom),
+          Vec3(c2.dx, c2.dy, seg.zTop),
+          Vec3(c1.dx, c1.dy, seg.zTop),
+        ];
+        if (camera.isOutwardNormalFrontFacing(
+          nSideA,
+          faceCenter: (wA[0] + wA[1] + wA[2] + wA[3]) * 0.25,
+        )) {
+          addClippedQuadCandidate(
+            makeResult: (d) => HitResult3D(
+              type: HitEntity3DType.wall,
+              id: wall.id,
+              wallSideSign: 1,
+              depth: d,
             ),
+            worldPts: wA,
           );
         }
-        if (camera.isOutwardNormalFrontFacing(nSideB)) {
-          final c3 = p2 - unitNorm * halfB;
-          final c4 = p1 - unitNorm * halfB;
-          final pr3 = camera.project(Vec3(c3.dx, c3.dy, seg.zBottom));
-          final pr4 = camera.project(Vec3(c4.dx, c4.dy, seg.zBottom));
-          final pr1 = camera.project(Vec3(c4.dx, c4.dy, seg.zTop));
-          final pr2 = camera.project(Vec3(c3.dx, c3.dy, seg.zTop));
-          candidates.add(
-            _HitCandidate3D(
-              result: HitResult3D(
-                type: HitEntity3DType.wall,
-                id: wall.id,
-                wallSideSign: -1,
-                depth: (pr3.$2 + pr4.$2 + pr1.$2 + pr2.$2) / 4.0,
-              ),
-              screenPoly: [pr3.$1, pr4.$1, pr1.$1, pr2.$1],
-              cornerDepths: [pr3.$2, pr4.$2, pr1.$2, pr2.$2],
+        final c3 = p2 - unitNorm * halfB;
+        final c4 = p1 - unitNorm * halfB;
+        final wB = [
+          Vec3(c3.dx, c3.dy, seg.zBottom),
+          Vec3(c4.dx, c4.dy, seg.zBottom),
+          Vec3(c4.dx, c4.dy, seg.zTop),
+          Vec3(c3.dx, c3.dy, seg.zTop),
+        ];
+        if (camera.isOutwardNormalFrontFacing(
+          nSideB,
+          faceCenter: (wB[0] + wB[1] + wB[2] + wB[3]) * 0.25,
+        )) {
+          addClippedQuadCandidate(
+            makeResult: (d) => HitResult3D(
+              type: HitEntity3DType.wall,
+              id: wall.id,
+              wallSideSign: -1,
+              depth: d,
             ),
+            worldPts: wB,
           );
         }
       }
@@ -429,33 +455,30 @@ abstract final class Scene3DHitTester {
         final c3 = pos + dir * hw - perp * hd;
         final c4 = pos - dir * hw - perp * hd;
 
-        final b1 = camera.project(Vec3(c1.dx, c1.dy, 0));
-        final b2 = camera.project(Vec3(c2.dx, c2.dy, 0));
-        final b3 = camera.project(Vec3(c3.dx, c3.dy, 0));
-        final b4 = camera.project(Vec3(c4.dx, c4.dy, 0));
-        final t1 = camera.project(Vec3(c1.dx, c1.dy, hPx));
-        final t2 = camera.project(Vec3(c2.dx, c2.dy, hPx));
-        final t3 = camera.project(Vec3(c3.dx, c3.dy, hPx));
-        final t4 = camera.project(Vec3(c4.dx, c4.dy, hPx));
+        final b1 = Vec3(c1.dx, c1.dy, 0);
+        final b2 = Vec3(c2.dx, c2.dy, 0);
+        final b3 = Vec3(c3.dx, c3.dy, 0);
+        final b4 = Vec3(c4.dx, c4.dy, 0);
+        final t1 = Vec3(c1.dx, c1.dy, hPx);
+        final t2 = Vec3(c2.dx, c2.dy, hPx);
+        final t3 = Vec3(c3.dx, c3.dy, hPx);
+        final t4 = Vec3(c4.dx, c4.dy, hPx);
 
         final boxFaces = [
-          (b1, b2, t2, t1),
-          (b2, b3, t3, t2),
-          (b3, b4, t4, t3),
-          (b4, b1, t1, t4),
-          (t1, t2, t3, t4),
+          [b1, b2, t2, t1],
+          [b2, b3, t3, t2],
+          [b3, b4, t4, t3],
+          [b4, b1, t1, t4],
+          [t1, t2, t3, t4],
         ];
         for (final f in boxFaces) {
-          candidates.add(
-            _HitCandidate3D(
-              result: HitResult3D(
-                type: HitEntity3DType.interiorObject,
-                id: obj.id,
-                depth: (f.$1.$2 + f.$2.$2 + f.$3.$2 + f.$4.$2) / 4.0,
-              ),
-              screenPoly: [f.$1.$1, f.$2.$1, f.$3.$1, f.$4.$1],
-              cornerDepths: [f.$1.$2, f.$2.$2, f.$3.$2, f.$4.$2],
+          addClippedQuadCandidate(
+            makeResult: (d) => HitResult3D(
+              type: HitEntity3DType.interiorObject,
+              id: obj.id,
+              depth: d,
             ),
+            worldPts: f,
           );
         }
       }
@@ -466,19 +489,23 @@ abstract final class Scene3DHitTester {
       for (final z in doc.zones) {
         final poly = z.effectiveFloorPolygon;
         if (poly.length < 3) continue;
-        final projected = <Offset>[];
+        final clippedPoly = camera.projectClippedPolygon([
+          for (final p in poly) Vec3(p.x, p.y, 0.0),
+        ]);
+        if (clippedPoly == null || clippedPoly.length < 3) continue;
         double minDepth = double.infinity;
-        for (final p in poly) {
-          final pr = camera.project(Vec3(p.x, p.y, 0.0));
-          projected.add(pr.$1);
+        for (final pr in clippedPoly) {
           if (pr.$2 < minDepth) minDepth = pr.$2;
         }
         final projectedHoles = <List<Offset>>[];
         for (final h in z.holes) {
           if (h.length < 3) continue;
-          projectedHoles.add([
-            for (final p in h) camera.project(Vec3(p.x, p.y, 0.0)).$1,
+          final clippedHole = camera.projectClippedPolygon([
+            for (final p in h) Vec3(p.x, p.y, 0.0),
           ]);
+          if (clippedHole != null && clippedHole.length >= 3) {
+            projectedHoles.add([for (final pr in clippedHole) pr.$1]);
+          }
         }
         candidates.add(
           _HitCandidate3D(
@@ -487,7 +514,7 @@ abstract final class Scene3DHitTester {
               id: z.id,
               depth: minDepth - 10000.0,
             ),
-            screenPoly: projected,
+            screenPoly: [for (final pr in clippedPoly) pr.$1],
             screenHoles: projectedHoles,
           ),
         );

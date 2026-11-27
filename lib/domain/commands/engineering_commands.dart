@@ -181,3 +181,63 @@ class DeleteHeatedFloorZonesCommand extends CadCommand {
     }
   }
 }
+
+class UpdateHeatedFloorZoneCommand extends CadCommand {
+  final String zoneId;
+  final String? name;
+  final double? wattagePerSqM;
+  @override
+  final String? mergeKey;
+
+  HeatedFloorZone? _before;
+
+  UpdateHeatedFloorZoneCommand({
+    required this.zoneId,
+    this.name,
+    this.wattagePerSqM,
+    this.mergeKey,
+  });
+
+  @override
+  String get description => 'Изменить контур тёплого пола';
+
+  @override
+  void execute(ProjectDocument doc) {
+    final hf = doc.heatedFloorZones.where((z) => z.id == zoneId).firstOrNull;
+    if (hf == null) return;
+    _before ??= hf.clone();
+    if (name != null) hf.name = name!;
+    if (wattagePerSqM != null) {
+      hf.wattagePerSqM = wattagePerSqM!.clamp(40.0, 400.0);
+      hf.totalWatts =
+          double.parse((hf.netAreaSqM * hf.wattagePerSqM).toStringAsFixed(0));
+    }
+  }
+
+  @override
+  void undo(ProjectDocument doc) {
+    if (_before == null) return;
+    final idx = doc.heatedFloorZones.indexWhere((z) => z.id == zoneId);
+    if (idx != -1) {
+      doc.heatedFloorZones[idx] = _before!.clone();
+    }
+  }
+
+  @override
+  CadCommand? tryMerge(CadCommand next) {
+    if (next is! UpdateHeatedFloorZoneCommand ||
+        next.zoneId != zoneId ||
+        mergeKey == null ||
+        next.mergeKey != mergeKey) {
+      return null;
+    }
+    final merged = UpdateHeatedFloorZoneCommand(
+      zoneId: zoneId,
+      name: next.name ?? name,
+      wattagePerSqM: next.wattagePerSqM ?? wattagePerSqM,
+      mergeKey: mergeKey,
+    );
+    merged._before = _before;
+    return merged;
+  }
+}

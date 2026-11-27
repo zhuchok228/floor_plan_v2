@@ -216,7 +216,7 @@ abstract final class EstimateCalculator {
       if (lenM <= 1e-4) continue;
       demoWallsCount++;
       demoLengthM += lenM;
-      final wallOps = _openingsForWall(w, doc.openings);
+      final wallOps = _openingsForWall(w, doc.openings, doc.walls);
       final deducted = _computeMergedOpeningDeductionSqM(
         w,
         wallOps,
@@ -282,7 +282,7 @@ abstract final class EstimateCalculator {
         exteriorWallsCount++;
       }
 
-      final wallOpenings = _openingsForWall(w, activeOpenings);
+      final wallOpenings = _openingsForWall(w, activeOpenings, doc.walls);
 
       final grossSideCenterline = wallLenM * doc.wallHeightMeters;
       final deductedCenterline = _computeMergedOpeningDeductionSqM(
@@ -983,14 +983,15 @@ abstract final class EstimateCalculator {
   static List<WallOpening> _openingsForWall(
     Wall wall,
     List<WallOpening> openings,
+    List<Wall> allWalls,
   ) {
     final out = <WallOpening>[];
     for (final op in openings) {
       if (op.hostWallId == wall.id) {
         out.add(op);
       } else if (op.hostWallId == null) {
-        final d = SegmentOps.distanceToSegment(op.position, wall.start, wall.end);
-        if (d <= math.max(15.0, wall.totalEffectiveThicknessCm)) {
+        final host = _resolveHostWall(op, allWalls);
+        if (host?.id == wall.id) {
           out.add(op);
         }
       }

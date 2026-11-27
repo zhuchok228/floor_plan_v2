@@ -333,18 +333,53 @@ class ElectricalInspectorContent extends StatelessWidget {
                       selected: item.linkedSwitchIds.contains(lt.id) ||
                           lt.linkedSwitchIds.contains(item.id),
                       onSelected: (sel) {
-                        final next = List<String>.from(item.linkedSwitchIds);
-                        if (sel) {
-                          if (!next.contains(lt.id)) next.add(lt.id);
-                        } else {
-                          next.remove(lt.id);
-                        }
-                        controller.docStore.execute(
-                          UpdateElectricalCommand(
-                            itemId: item.id,
-                            linkedSwitchIds: next,
-                          ),
-                        );
+                        toggleSwitchLightLink(controller, item, lt, sel);
+                      },
+                    ),
+                ],
+              );
+            },
+          ),
+        ] else if (item.type == ElectricalType.light) ...[
+          const SizedBox(height: 8),
+          Text(
+            'Связанные выключатели:',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+              color: isDark ? Colors.white70 : Colors.black87,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Builder(
+            builder: (_) {
+              final switches = doc.electricalItems
+                  .where((e) => e.type == ElectricalType.switchItem)
+                  .toList();
+              if (switches.isEmpty) {
+                return Text(
+                  'Нет выключателей на плане',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    color: isDark ? Colors.white38 : Colors.black45,
+                  ),
+                );
+              }
+              return Wrap(
+                spacing: 4,
+                runSpacing: 4,
+                children: [
+                  for (final sw in switches)
+                    FilterChip(
+                      visualDensity: VisualDensity.compact,
+                      label: Text(
+                        sw.groupLabel.isNotEmpty ? sw.groupLabel : sw.name,
+                        style: const TextStyle(fontSize: 10),
+                      ),
+                      selected: item.linkedSwitchIds.contains(sw.id) ||
+                          sw.linkedSwitchIds.contains(item.id),
+                      onSelected: (sel) {
+                        toggleSwitchLightLink(controller, sw, item, sel);
                       },
                     ),
                 ],

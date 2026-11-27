@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:floor_plan/core/geometry/vec2.dart';
@@ -198,6 +199,86 @@ void main() {
       cmd.undo(doc);
       expect(doc.electricalItems.single.circuitGroupId, isNull);
       expect(doc.electricalItems.single.linkedSwitchIds, isEmpty);
+    });
+
+    test('CHAL-M6-03: Opposite-side unlinked sockets compute geometric sideSign and stay separate', () {
+      final doc = ProjectDocument();
+      // 45° rotated wall
+      doc.walls.add(Wall(const Vec2(0, 0), const Vec2(400, 400)));
+      final invSqrt2 = 1.0 / math.sqrt2;
+      final dir = Vec2(invSqrt2, invSqrt2);
+      final norm = Vec2(-invSqrt2, invSqrt2);
+
+      // 6 unlinked sockets on +norm side (default sideSign: 1)
+      for (int i = 0; i < 6; i++) {
+        final pos = dir * (40.0 + i * 7.1) + norm * 16.0;
+        doc.electricalItems.add(
+          ElectricalItem(
+            id: 'side_a_$i',
+            name: 'Розетка А$i',
+            type: ElectricalType.socket,
+            subType: 'socket_single',
+            position: pos,
+            hostWallId: null,
+          ),
+        );
+      }
+      // 1 unlinked socket on -norm side (also default sideSign: 1!)
+      doc.electricalItems.add(
+        ElectricalItem(
+          id: 'side_b_0',
+          name: 'Розетка Б0',
+          type: ElectricalType.socket,
+          subType: 'socket_single',
+          position: dir * 40.0 - norm * 16.0,
+          hostWallId: null,
+        ),
+      );
+
+      final report = ElectricalProCalculator.calculate(doc);
+      expect(report.backboxes.totalBackboxes, 7);
+      expect(report.backboxes.frames5Gang, 1);
+      expect(report.backboxes.frames1Gang, 2);
+      expect(report.backboxes.frames2Gang, 0);
+    });
+
+    test('CHAL-M6-04: Custom circuitGroupId values are preserved & reach 24 and 36 DIN enclosures', () {
+      final doc24 = ProjectDocument();
+      doc24.walls.add(Wall(const Vec2(0, 0), const Vec2(500, 0)));
+      for (int i = 11; i <= 26; i++) {
+        doc24.electricalItems.add(
+          ElectricalItem(
+            id: 'sk_$i',
+            name: 'Розетка $i',
+            type: ElectricalType.socket,
+            subType: 'socket_single',
+            position: Vec2(20.0 + (i - 11) * 20.0, 0),
+            circuitGroupId: 'ГР-$i',
+          ),
+        );
+      }
+      final rep24 = ElectricalProCalculator.calculate(doc24);
+      expect(rep24.dinPanel.usedModules, greaterThan(16));
+      expect(rep24.dinPanel.usedModules, lessThanOrEqualTo(22));
+      expect(rep24.dinPanel.enclosureModules, 24);
+
+      final doc36 = ProjectDocument();
+      doc36.walls.add(Wall(const Vec2(0, 0), const Vec2(600, 0)));
+      for (int i = 11; i <= 34; i++) {
+        doc36.electricalItems.add(
+          ElectricalItem(
+            id: 'sk36_$i',
+            name: 'Розетка $i',
+            type: ElectricalType.socket,
+            subType: 'socket_single',
+            position: Vec2(20.0 + (i - 11) * 20.0, 0),
+            circuitGroupId: 'ГР-$i',
+          ),
+        );
+      }
+      final rep36 = ElectricalProCalculator.calculate(doc36);
+      expect(rep36.dinPanel.usedModules, greaterThan(22));
+      expect(rep36.dinPanel.enclosureModules, 36);
     });
   });
 }

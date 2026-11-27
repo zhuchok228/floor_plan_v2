@@ -2,10 +2,12 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../core/units/unit_formatter.dart';
 import '../../domain/models/editor_enums.dart';
 import '../../domain/models/engineering_item.dart';
 import '../../domain/models/project_document.dart';
 import 'cad_2d_painter.dart' show CadTextPainterCache;
+import 'dimension_painter.dart';
 
 abstract final class EngineeringPainter {
   static void paint(
@@ -15,6 +17,8 @@ abstract final class EngineeringPainter {
     required bool isDarkTheme,
     required RenovationPhaseFilter phaseFilter,
     required CadTextPainterCache textCache,
+    Set<String> selectedEngineeringIds = const {},
+    Set<String> selectedHeatedFloorIds = const {},
   }) {
     final layers = doc.layerSettings;
     final qScale = CadTextPainterCache.quantizeScale(canvasScale);
@@ -36,18 +40,21 @@ abstract final class EngineeringPainter {
         }
         path.close();
 
+        final bool isHfSel = selectedHeatedFloorIds.contains(hf.id);
         canvas.drawPath(
           path,
           Paint()
-            ..color = const Color(0xFFF97316).withValues(alpha: 0.14)
+            ..color = const Color(0xFFF97316)
+                .withValues(alpha: isHfSel ? 0.24 : 0.14)
             ..style = PaintingStyle.fill,
         );
         canvas.drawPath(
           path,
           Paint()
-            ..color = const Color(0xFFEA580C)
+            ..color =
+                isHfSel ? const Color(0xFF0D99FF) : const Color(0xFFEA580C)
             ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.6 / canvasScale,
+            ..strokeWidth = (isHfSel ? 2.6 : 1.6) / canvasScale,
         );
 
         // Serpentine heating cable pattern clipped to inset polygon
@@ -136,11 +143,27 @@ abstract final class EngineeringPainter {
 
       final pos = Offset(item.position.x, item.position.y);
       final color = _colorForItem(item);
+      final bool isSel = selectedEngineeringIds.contains(item.id);
+      const selColor = Color(0xFF0D99FF);
 
       if (item.endPosition != null) {
         final end = Offset(item.endPosition!.x, item.endPosition!.y);
+        if (isSel) {
+          canvas.drawLine(
+            pos,
+            end,
+            Paint()
+              ..color = selColor.withValues(alpha: 0.45)
+              ..strokeWidth = 8.0 / canvasScale
+              ..strokeCap = StrokeCap.round
+              ..style = PaintingStyle.stroke,
+          );
+          final hr = 5.0 / canvasScale.clamp(0.6, 2.0);
+          canvas.drawCircle(pos, hr, Paint()..color = selColor);
+          canvas.drawCircle(end, hr, Paint()..color = selColor);
+        }
         final linePaint = Paint()
-          ..color = color
+          ..color = isSel ? selColor : color
           ..strokeWidth =
               (item.kind == EngineeringKind.pipeDrain50 ? 3.2 : 2.2) /
                   canvasScale
@@ -156,7 +179,7 @@ abstract final class EngineeringPainter {
           canvas,
           mid,
           label,
-          color,
+          isSel ? selColor : color,
           isDarkTheme,
           canvasScale,
           qScale,
@@ -170,22 +193,22 @@ abstract final class EngineeringPainter {
         canvas.drawRect(
           rect,
           Paint()
-            ..color = color.withValues(alpha: 0.22)
+            ..color = (isSel ? selColor : color).withValues(alpha: 0.22)
             ..style = PaintingStyle.fill,
         );
         canvas.drawRect(
           rect,
           Paint()
-            ..color = color
+            ..color = isSel ? selColor : color
             ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.6 / canvasScale,
+            ..strokeWidth = (isSel ? 2.6 : 1.6) / canvasScale,
         );
         for (double x = -32; x <= 32; x += 8) {
           canvas.drawLine(
             Offset(x, -7),
             Offset(x, 7),
             Paint()
-              ..color = color
+              ..color = isSel ? selColor : color
               ..strokeWidth = 1.0 / canvasScale,
           );
         }
@@ -194,7 +217,7 @@ abstract final class EngineeringPainter {
           canvas,
           pos + Offset(0, -14 / canvasScale.clamp(0.7, 1.8)),
           'Радиатор ${item.powerWatts.round()} Вт',
-          color,
+          isSel ? selColor : color,
           isDarkTheme,
           canvasScale,
           qScale,
@@ -202,6 +225,16 @@ abstract final class EngineeringPainter {
         );
       } else {
         final r = 8.5 / canvasScale.clamp(0.6, 2.0);
+        if (isSel) {
+          canvas.drawCircle(
+            pos,
+            r + 4.0 / canvasScale,
+            Paint()
+              ..color = selColor.withValues(alpha: 0.35)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 2.4 / canvasScale,
+          );
+        }
         canvas.drawCircle(
           pos,
           r,
@@ -211,21 +244,64 @@ abstract final class EngineeringPainter {
           pos,
           r,
           Paint()
-            ..color = color
+            ..color = isSel ? selColor : color
             ..style = PaintingStyle.stroke
-            ..strokeWidth = 2.0 / canvasScale,
+            ..strokeWidth = (isSel ? 2.6 : 2.0) / canvasScale,
         );
         _paintBadge(
           canvas,
           pos + Offset(0, -r - 8 / canvasScale),
           item.name,
-          color,
+          isSel ? selColor : color,
           isDarkTheme,
           canvasScale,
           qScale,
           textCache,
         );
       }
+    }
+  }
+
+  static void paintPipePreview(
+    Canvas canvas, {
+    required Offset start,
+    required Offset end,
+    required EngineeringKind kind,
+    required double canvasScale,
+    required UnitFormat unitFormat,
+    required bool isDarkTheme,
+    required CadTextPainterCache textCache,
+  }) {
+    final color = switch (kind) {
+      EngineeringKind.pipeCold => const Color(0xFF0EA5E9),
+      EngineeringKind.pipeHot => const Color(0xFFEF4444),
+      EngineeringKind.pipeDrain50 => const Color(0xFF78716C),
+      EngineeringKind.acDrainLine => const Color(0xFF8B5CF6),
+      _ => const Color(0xFF0D99FF),
+    };
+    final dashPaint = Paint()
+      ..color = color
+      ..strokeWidth = 2.6 / canvasScale
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+    DimensionPainter.paintDashedLine(canvas, start, end, dashPaint, canvasScale);
+    final dotR = 4.5 / canvasScale.clamp(0.6, 2.0);
+    canvas.drawCircle(start, dotR, Paint()..color = color);
+    canvas.drawCircle(end, dotR, Paint()..color = color);
+    final lenM = (end - start).distance / 100.0;
+    if (lenM >= 0.05) {
+      final mid = Offset((start.dx + end.dx) * 0.5, (start.dy + end.dy) * 0.5);
+      final qScale = CadTextPainterCache.quantizeScale(canvasScale);
+      _paintBadge(
+        canvas,
+        mid + Offset(0, -14 / canvasScale),
+        UnitFormatter.formatLength(lenM, unitFormat),
+        color,
+        isDarkTheme,
+        canvasScale,
+        qScale,
+        textCache,
+      );
     }
   }
 

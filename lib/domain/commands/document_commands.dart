@@ -3,6 +3,7 @@ import '../models/constructive_element.dart';
 import '../models/dimension_line.dart';
 import '../models/editor_enums.dart';
 import '../models/electrical_item.dart';
+import '../models/engineering_item.dart';
 import '../models/interior_object.dart';
 import '../models/project_document.dart';
 import '../models/room_zone.dart';
@@ -219,6 +220,8 @@ class BatchDeleteSelectionCommand extends CadCommand {
   final Set<String> electricalIds;
   final Set<String> dimensionIds;
   final Set<String> constructiveIds;
+  final Set<String> engineeringIds;
+  final Set<String> heatedFloorIds;
 
   List<Wall>? _removedWalls;
   List<WallOpening>? _removedOpenings;
@@ -226,6 +229,8 @@ class BatchDeleteSelectionCommand extends CadCommand {
   List<ElectricalItem>? _removedElectrical;
   List<CustomDimensionLine>? _removedDimensions;
   List<ConstructiveElement>? _removedConstructives;
+  List<EngineeringItem>? _removedEngineering;
+  List<HeatedFloorZone>? _removedHeatedFloors;
   List<RoomZone>? _beforeZones;
 
   BatchDeleteSelectionCommand({
@@ -235,6 +240,8 @@ class BatchDeleteSelectionCommand extends CadCommand {
     this.electricalIds = const {},
     this.dimensionIds = const {},
     this.constructiveIds = const {},
+    this.engineeringIds = const {},
+    this.heatedFloorIds = const {},
   });
 
   @override
@@ -267,6 +274,14 @@ class BatchDeleteSelectionCommand extends CadCommand {
         .where((c) => constructiveIds.contains(c.id))
         .map((c) => c.clone())
         .toList();
+    _removedEngineering ??= doc.engineeringItems
+        .where((e) => engineeringIds.contains(e.id))
+        .map((e) => e.clone())
+        .toList();
+    _removedHeatedFloors ??= doc.heatedFloorZones
+        .where((h) => heatedFloorIds.contains(h.id))
+        .map((h) => h.clone())
+        .toList();
 
     doc.walls.removeWhere((w) => wallIds.contains(w.id));
     doc.openings.removeWhere((o) => openingIds.contains(o.id));
@@ -275,6 +290,8 @@ class BatchDeleteSelectionCommand extends CadCommand {
     doc.customDimensions.removeWhere((d) => dimensionIds.contains(d.id));
     doc.constructiveElements
         .removeWhere((c) => constructiveIds.contains(c.id));
+    doc.engineeringItems.removeWhere((e) => engineeringIds.contains(e.id));
+    doc.heatedFloorZones.removeWhere((h) => heatedFloorIds.contains(h.id));
 
     if (wallIds.isNotEmpty || constructiveIds.isNotEmpty) {
       doc.rebuildAutoZones();
@@ -316,6 +333,20 @@ class BatchDeleteSelectionCommand extends CadCommand {
       for (final c in _removedConstructives!) {
         if (!doc.constructiveElements.any((x) => x.id == c.id)) {
           doc.constructiveElements.add(c.clone());
+        }
+      }
+    }
+    if (_removedEngineering != null) {
+      for (final e in _removedEngineering!) {
+        if (!doc.engineeringItems.any((x) => x.id == e.id)) {
+          doc.engineeringItems.add(e.clone());
+        }
+      }
+    }
+    if (_removedHeatedFloors != null) {
+      for (final h in _removedHeatedFloors!) {
+        if (!doc.heatedFloorZones.any((x) => x.id == h.id)) {
+          doc.heatedFloorZones.add(h.clone());
         }
       }
     }
@@ -554,16 +585,18 @@ class ManageCameraBookmarkCommand extends CadCommand {
 }
 
 class ToggleLightGroupCommand extends CadCommand {
-  final String groupKey;
+  final Set<String> targetKeys;
   final Set<String> allGroupKeys;
 
   Set<String>? _beforeActiveIds;
   bool? _beforeFilterActive;
 
   ToggleLightGroupCommand({
-    required this.groupKey,
+    String? groupKey,
+    Set<String>? targetKeys,
     required this.allGroupKeys,
-  });
+  }) : targetKeys = targetKeys ??
+            (groupKey != null ? {groupKey} : const <String>{});
 
   @override
   String get description => 'Переключить группу света';
@@ -579,10 +612,12 @@ class ToggleLightGroupCommand extends CadCommand {
         ..clear()
         ..addAll(allGroupKeys);
     }
-    if (doc.activeLightGroupIds.contains(groupKey)) {
-      doc.activeLightGroupIds.remove(groupKey);
+    if (targetKeys.isEmpty) return;
+    final anyLit = targetKeys.any(doc.activeLightGroupIds.contains);
+    if (anyLit) {
+      doc.activeLightGroupIds.removeAll(targetKeys);
     } else {
-      doc.activeLightGroupIds.add(groupKey);
+      doc.activeLightGroupIds.addAll(targetKeys);
     }
   }
 

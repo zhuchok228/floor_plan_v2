@@ -4,7 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart' show HardwareKeyboard;
+import 'package:flutter/services.dart' show HardwareKeyboard, rootBundle;
 
 import '../../app/app_controller.dart';
 import 'camera_3d.dart';
@@ -48,10 +48,38 @@ class Scene3DViewport extends StatefulWidget {
 }
 
 class _Scene3DViewportState extends State<Scene3DViewport> {
+  static Future<String?>? _threeJsFuture;
+  static String? _cachedThreeJsSource;
+
   bool _isMiddleMousePanning = false;
   Offset? _lastMiddleMousePos;
   Offset? _last3DPointerPos;
   double _baseScale = 1.0;
+  String? _threeJsSource = _cachedThreeJsSource;
+
+  @override
+  void initState() {
+    super.initState();
+    _ensureThreeJsLoaded();
+  }
+
+  void _ensureThreeJsLoaded() {
+    if (_cachedThreeJsSource != null) {
+      _threeJsSource = _cachedThreeJsSource;
+      return;
+    }
+    _threeJsFuture ??= rootBundle
+        .loadString('assets/web3d/three.min.js')
+        .then<String?>((src) {
+          _cachedThreeJsSource = src;
+          return src;
+        })
+        .catchError((_) => null);
+    _threeJsFuture!.then((src) {
+      if (!mounted || src == null || src == _threeJsSource) return;
+      setState(() => _threeJsSource = src);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -169,10 +197,13 @@ class _Scene3DViewportState extends State<Scene3DViewport> {
             ? WebGl3DBridgeView(
                 htmlContent: WebGlSceneHtmlBuilder.buildHtml(
                   doc,
-                  yaw: vp.cameraYaw,
-                  pitch: vp.cameraPitch,
+                  yaw: isWalk ? vp.walkthroughYaw : vp.cameraYaw,
+                  pitch: isWalk ? vp.walkthroughPitch : vp.cameraPitch,
                   zoom: vp.cameraZoom3D,
                   isWalkthrough: isWalk,
+                  walkthroughEyeCm: isWalk ? vp.walkthroughEyeCm : null,
+                  phaseFilter: ctrl.uiStore.renovationPhaseFilter,
+                  threeJsSource: _threeJsSource,
                 ),
                 fallbackChild: native3D,
               )

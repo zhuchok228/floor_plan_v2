@@ -3,13 +3,11 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../../app/app_controller.dart';
-import '../../../app/ui_interop.dart';
 import '../../../core/geometry/segment_ops.dart';
 import '../../../domain/commands/cad_command.dart';
 import '../../../domain/commands/opening_commands.dart';
 import '../../../domain/models/editor_enums.dart';
 import '../../../domain/models/wall.dart';
-import '../utils/cad_ui_helpers.dart';
 import 'dialog_controller_scope.dart';
 import 'dialog_validators.dart';
 
@@ -23,22 +21,7 @@ void showEditOpeningDialog(
   final op = doc.openings[index];
   final formKey = GlobalKey<FormState>();
 
-  Wall? hostWall = op.hostWallId != null ? doc.wallById(op.hostWallId!) : null;
-  if (hostWall == null) {
-    for (final w in doc.walls) {
-      if ((projectPointOnSegment(
-                op.position.toOffset,
-                w.start.toOffset,
-                w.end.toOffset,
-              ) -
-              op.position.toOffset)
-          .distance <
-          5.0) {
-        hostWall = w;
-        break;
-      }
-    }
-  }
+  final Wall? hostWall = doc.resolveOpeningHostWall(op);
 
   double tempRot = (op.rotation * 180 / math.pi) % 360;
   final String? tempTex = op.textureId;

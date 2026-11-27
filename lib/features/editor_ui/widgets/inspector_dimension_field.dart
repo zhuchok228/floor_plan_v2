@@ -5,6 +5,7 @@ class InspectorDimensionField extends StatefulWidget {
   final String value;
   final bool isDarkTheme;
   final ValueChanged<String> onCommit;
+  final TextInputType keyboardType;
 
   const InspectorDimensionField({
     super.key,
@@ -12,6 +13,7 @@ class InspectorDimensionField extends StatefulWidget {
     required this.value,
     required this.isDarkTheme,
     required this.onCommit,
+    this.keyboardType = const TextInputType.numberWithOptions(decimal: true),
   });
 
   @override
@@ -63,7 +65,7 @@ class _InspectorDimensionFieldState extends State<InspectorDimensionField> {
     return TextField(
       controller: _ctrl,
       focusNode: _focusNode,
-      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      keyboardType: widget.keyboardType,
       style: TextStyle(color: textColor, fontSize: 12),
       decoration: InputDecoration(
         labelText: widget.label,

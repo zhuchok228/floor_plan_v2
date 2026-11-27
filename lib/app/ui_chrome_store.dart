@@ -98,6 +98,10 @@ class UiChromeStore extends ChangeNotifier {
   void setSelectedTool(EditorTool tool) {
     if (selectedTool == tool) return;
     selectedTool = tool;
+    if (tool != EditorTool.overview) {
+      pendingEngineeringPreset = null;
+      pendingElectricalPreset = null;
+    }
     _version++;
     notifyListeners();
   }
