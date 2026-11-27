@@ -761,37 +761,43 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
       case HitElectricalItem(:final item):
         final wasSelected = sel.selectedElectricalIds.contains(item.id);
         sel.selectSingle(SelectionEntityType.electrical, item.id);
-        ui.setShowPropertyInspector(true);
-        if (wasSelected && !_isMobileTouch) {
-          widget.onOpenElectricalDialog?.call(item);
+        if (!_isMobileTouch) {
+          ui.setShowPropertyInspector(true);
+          if (wasSelected) {
+            widget.onOpenElectricalDialog?.call(item);
+          }
         }
         break;
       case HitCustomDimension(:final dimension):
         sel.selectSingle(SelectionEntityType.dimension, dimension.id);
-        ui.setShowPropertyInspector(true);
+        if (!_isMobileTouch) {
+          ui.setShowPropertyInspector(true);
+        }
         break;
       case HitEngineeringItem(:final item):
         sel.selectSingle(SelectionEntityType.engineering, item.id);
-        ui.setShowPropertyInspector(true);
+        if (!_isMobileTouch) {
+          ui.setShowPropertyInspector(true);
+        }
         break;
       case HitOpening(:final opening, :final index):
         sel.selectSingle(SelectionEntityType.opening, opening.id);
-        ui.setShowPropertyInspector(true);
         if (!_isMobileTouch) {
+          ui.setShowPropertyInspector(true);
           widget.onOpenOpeningDialog?.call(index);
         }
         break;
       case HitInteriorObject(:final object, :final index):
         sel.selectSingle(SelectionEntityType.interiorObject, object.id);
-        ui.setShowPropertyInspector(true);
         if (!_isMobileTouch) {
+          ui.setShowPropertyInspector(true);
           widget.onOpenObjectDialog?.call(index);
         }
         break;
       case HitConstructiveElement(:final element):
         sel.selectSingle(SelectionEntityType.constructive, element.id);
-        ui.setShowPropertyInspector(true);
         if (!_isMobileTouch) {
+          ui.setShowPropertyInspector(true);
           widget.onOpenConstructiveDialog?.call(element);
         }
         break;
@@ -801,8 +807,8 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
           break;
         }
         sel.selectSingle(SelectionEntityType.wall, wall.id, wallSide: 1);
-        ui.setShowPropertyInspector(true);
         if (!_isMobileTouch) {
+          ui.setShowPropertyInspector(true);
           widget.onOpenQuickWallDimDialog?.call(index);
         }
         break;
@@ -812,11 +818,15 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
           break;
         }
         sel.selectSingle(SelectionEntityType.wall, wall.id, wallSide: 1);
-        ui.setShowPropertyInspector(true);
+        if (!_isMobileTouch) {
+          ui.setShowPropertyInspector(true);
+        }
         break;
       case HitHeatedFloorZone(:final zone):
         sel.selectSingle(SelectionEntityType.heatedFloor, zone.id);
-        ui.setShowPropertyInspector(true);
+        if (!_isMobileTouch) {
+          ui.setShowPropertyInspector(true);
+        }
         break;
       case HitRoomZone(:final index):
         if (!_isMobileTouch) {
@@ -847,19 +857,32 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
       phaseFilter: widget.controller.uiStore.renovationPhaseFilter,
     );
 
+    final ui = widget.controller.uiStore;
     switch (hit) {
       case HitElectricalItem(:final item):
       case HitElectricalDistanceBadge(:final item):
         sel.selectSingle(SelectionEntityType.electrical, item.id);
+        ui.setShowPropertyInspector(true);
         break;
       case HitLightDistanceBadge(:final item):
         sel.selectSingle(SelectionEntityType.electrical, item.id);
+        ui.setShowPropertyInspector(true);
         break;
       case HitOpening(:final opening):
         sel.selectSingle(SelectionEntityType.opening, opening.id);
+        ui.setShowPropertyInspector(true);
         break;
       case HitInteriorObject(:final object):
         sel.selectSingle(SelectionEntityType.interiorObject, object.id);
+        ui.setShowPropertyInspector(true);
+        break;
+      case HitConstructiveElement(:final element):
+        sel.selectSingle(SelectionEntityType.constructive, element.id);
+        ui.setShowPropertyInspector(true);
+        break;
+      case HitHeatedFloorZone(:final zone):
+        sel.selectSingle(SelectionEntityType.heatedFloor, zone.id);
+        ui.setShowPropertyInspector(true);
         break;
       case HitRoomZone(:final index):
         widget.onOpenZoneDialog?.call(index);
@@ -867,6 +890,7 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
       case HitWallBody(:final wall):
       case HitWallDimensionBadge(:final wall):
         sel.selectSingle(SelectionEntityType.wall, wall.id, wallSide: 1);
+        ui.setShowPropertyInspector(true);
         final wIdx = doc.walls.indexWhere((w) => w.id == wall.id);
         if (wIdx != -1) {
           widget.onOpenQuickWallDimDialog?.call(wIdx);
@@ -1382,6 +1406,9 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
                   _draggedZoneVertexIndex = vertexIndex;
                   break;
                 case HitDragElectrical(:final item):
+                  if (_isMobileTouch && !sel.selectedElectricalIds.contains(item.id)) {
+                    break;
+                  }
                   docStore.execute(
                     _DragSnapshotCommand(
                       before: doc.clone(),
@@ -1399,6 +1426,9 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
                   }
                   break;
                 case HitDragOpening(:final opening):
+                  if (_isMobileTouch && !sel.selectedOpeningIds.contains(opening.id)) {
+                    break;
+                  }
                   docStore.execute(
                     _DragSnapshotCommand(
                       before: doc.clone(),
@@ -1410,6 +1440,9 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
                   sel.selectSingle(SelectionEntityType.opening, opening.id);
                   break;
                 case HitDragObject(:final object):
+                  if (_isMobileTouch && !sel.selectedObjectIds.contains(object.id)) {
+                    break;
+                  }
                   docStore.execute(
                     _DragSnapshotCommand(
                       before: doc.clone(),
@@ -1423,6 +1456,9 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
                   sel.selectSingle(SelectionEntityType.interiorObject, object.id);
                   break;
                 case HitDragConstructive(:final element):
+                  if (_isMobileTouch && !sel.selectedConstructiveIds.contains(element.id)) {
+                    break;
+                  }
                   docStore.execute(
                     _DragSnapshotCommand(
                       before: doc.clone(),
@@ -1434,6 +1470,9 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
                   sel.selectSingle(SelectionEntityType.constructive, element.id);
                   break;
                 case HitDragEngineering(:final item):
+                  if (_isMobileTouch && !sel.selectedEngineeringIds.contains(item.id)) {
+                    break;
+                  }
                   docStore.execute(
                     _DragSnapshotCommand(
                       before: doc.clone(),
