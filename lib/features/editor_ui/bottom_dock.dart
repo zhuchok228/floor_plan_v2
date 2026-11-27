@@ -112,16 +112,36 @@ class _BottomDockState extends State<BottomDock> {
                             ),
                             child: Row(
                               children: [
-                                Icon(
-                                  Icons.line_weight,
-                                  size: 16,
-                                  color: isDark
-                                      ? Colors.white70
-                                      : const Color(0xFF475569),
+                                Container(
+                                  width: 32,
+                                  height: 32,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: isDark
+                                        ? const Color(0xFF0F172A)
+                                        : const Color(0xFFF1F5F9),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(
+                                      color: isDark
+                                          ? const Color(0xFF334155)
+                                          : const Color(0xFFCBD5E1),
+                                    ),
+                                  ),
+                                  child: Container(
+                                    width: 20,
+                                    height: (ctrl.uiStore.currentThicknessCm /
+                                            50.0 *
+                                            22.0)
+                                        .clamp(3.0, 24.0),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF0D99FF),
+                                      borderRadius: BorderRadius.circular(2),
+                                    ),
+                                  ),
                                 ),
                                 const SizedBox(width: 8),
                                 Text(
-                                  'Толщина: ${ctrl.uiStore.currentThicknessCm.round()} см',
+                                  'Толщина: ${(ctrl.uiStore.currentThicknessCm * 10).round()} мм',
                                   style: TextStyle(
                                     color: isDark
                                         ? Colors.white
@@ -184,8 +204,8 @@ class _BottomDockState extends State<BottomDock> {
                                     ctrl,
                                     isDark,
                                     EditorTool.overview,
-                                    Icons.pan_tool_alt_outlined,
-                                    'Обзор',
+                                    Icons.near_me_outlined,
+                                    'Выделение',
                                   ),
                                   _buildWallHoverToolBtn(
                                     ctrl,

@@ -15,6 +15,7 @@ import '../../../domain/models/constructive_element.dart';
 import '../../../domain/models/editor_enums.dart';
 import '../../../domain/models/interior_object.dart';
 import '../../../services/assets/catalog_metadata.dart';
+import '../dialogs/heated_floor_calculator_dialog.dart';
 import '../utils/cad_ui_helpers.dart';
 import '../widgets/inspector_dimension_field.dart';
 import '../widgets/single_texture_preview.dart';
@@ -933,8 +934,44 @@ class PropertyInspector extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
+                    'Шаг укладки: ${selectedHeatedFloor.pipeSpacingMm.round()} мм · Ø${selectedHeatedFloor.pipeDiameterMm.round()} мм',
+                    style: TextStyle(color: subTextCol, fontSize: 12),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Длина трубы: ~${selectedHeatedFloor.pipeLengthM.toStringAsFixed(1)} м (контуров: ${selectedHeatedFloor.loopCount})',
+                    style: const TextStyle(
+                      color: Color(0xFFF97316),
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
                     'Расчётная мощность: ${selectedHeatedFloor.totalWatts.round()} Вт',
                     style: TextStyle(color: subTextCol, fontSize: 12),
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFFF97316),
+                        side: BorderSide(
+                          color: const Color(0xFFF97316).withValues(alpha: 0.5),
+                        ),
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                      ),
+                      onPressed: () {
+                        showHeatedFloorCalculatorDialog(
+                          context,
+                          controller,
+                          initialZone: selectedHeatedFloor,
+                        );
+                      },
+                      icon: const Icon(Icons.calculate_outlined, size: 16),
+                      label: const Text('Калькулятор трубы'),
+                    ),
                   ),
                   const SizedBox(height: 8),
                   InspectorDimensionField(

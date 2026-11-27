@@ -123,6 +123,18 @@ class HeatedFloorZone {
   double wattagePerSqM;
   double totalWatts;
   Vec2? thermostatPosition;
+  double pipeSpacingMm;
+  int pipeDiameterMm;
+  double feedLengthM;
+  bool isElectric;
+
+  double get pipeLengthM => isElectric
+      ? (netAreaSqM * 6.67 + feedLengthM)
+      : (netAreaSqM > 0
+          ? (netAreaSqM / (pipeSpacingMm / 1000.0) * 1.12 + feedLengthM)
+          : 0.0);
+
+  int get loopCount => (pipeLengthM / 80.0).ceil().clamp(1, 10);
 
   HeatedFloorZone({
     String? id,
@@ -133,6 +145,10 @@ class HeatedFloorZone {
     this.wattagePerSqM = 150.0,
     double? totalWatts,
     this.thermostatPosition,
+    this.pipeSpacingMm = 150.0,
+    this.pipeDiameterMm = 16,
+    this.feedLengthM = 4.0,
+    this.isElectric = false,
   })  : id = (id != null && id.isNotEmpty) ? id : _uuid.v4(),
         totalWatts = totalWatts ?? (netAreaSqM * wattagePerSqM);
 
@@ -145,6 +161,10 @@ class HeatedFloorZone {
         wattagePerSqM: wattagePerSqM,
         totalWatts: totalWatts,
         thermostatPosition: thermostatPosition,
+        pipeSpacingMm: pipeSpacingMm,
+        pipeDiameterMm: pipeDiameterMm,
+        feedLengthM: feedLengthM,
+        isElectric: isElectric,
       );
 
   Map<String, dynamic> toJson() => {
@@ -157,6 +177,10 @@ class HeatedFloorZone {
         'totalWatts': totalWatts,
         if (thermostatPosition != null)
           'thermo': [thermostatPosition!.x, thermostatPosition!.y],
+        'pipeSpacingMm': pipeSpacingMm,
+        'pipeDiameterMm': pipeDiameterMm,
+        'feedLengthM': feedLengthM,
+        'isElectric': isElectric,
       };
 
   factory HeatedFloorZone.fromJson(Map<String, dynamic> m) {
@@ -182,6 +206,10 @@ class HeatedFloorZone {
       wattagePerSqM: wPerSqM,
       totalWatts: (m['totalWatts'] as num?)?.toDouble() ?? (netArea * wPerSqM),
       thermostatPosition: thermo,
+      pipeSpacingMm: (m['pipeSpacingMm'] as num?)?.toDouble() ?? 150.0,
+      pipeDiameterMm: (m['pipeDiameterMm'] as num?)?.toInt() ?? 16,
+      feedLengthM: (m['feedLengthM'] as num?)?.toDouble() ?? 4.0,
+      isElectric: m['isElectric'] as bool? ?? false,
     );
   }
 }

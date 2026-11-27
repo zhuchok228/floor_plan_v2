@@ -572,7 +572,7 @@ class Cad2DRenderCache {
 
     // 3. Walls + finishing layers + junction patches
     final wallDefaultPaint = Paint()
-      ..color = const Color(0xFF1E293B)
+      ..color = isDarkTheme ? const Color(0xFF64748B) : const Color(0xFF1E293B)
       ..strokeCap = StrokeCap.butt;
     final layerPaint = Paint()
       ..color = const Color(0xFF38BDF8).withValues(alpha: 0.75)
@@ -634,8 +634,31 @@ class Cad2DRenderCache {
       if (isArc && arcPts.length >= 2) {
         final path = Path()..addPolygon(arcPts, false);
         canvas.drawPath(path, wallPaint);
+        if (isDarkTheme && !isDemoStyle && !isNewStyle) {
+          final edgePaint = Paint()
+            ..color = const Color(0xFF94A3B8)
+            ..strokeWidth = 1.2
+            ..style = PaintingStyle.stroke;
+          canvas.drawPath(path, edgePaint);
+        }
       } else {
         canvas.drawLine(wStart, wEnd, wallPaint);
+        if (isDarkTheme && !isDemoStyle && !isNewStyle) {
+          final vec = wEnd - wStart;
+          final len = vec.distance;
+          if (len > 1.0) {
+            final dir = vec / len;
+            final normal = Offset(-dir.dy, dir.dx);
+            final edgePaint = Paint()
+              ..color = const Color(0xFF94A3B8)
+              ..strokeWidth = 1.2;
+            final halfThick = wall.thicknessCm / 2.0;
+            canvas.drawLine(wStart + normal * halfThick,
+                wEnd + normal * halfThick, edgePaint);
+            canvas.drawLine(wStart - normal * halfThick,
+                wEnd - normal * halfThick, edgePaint);
+          }
+        }
       }
 
       if (isDemoStyle && !isArc) {

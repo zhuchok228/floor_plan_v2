@@ -124,6 +124,7 @@ class FilterFlyout extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     _buildCompactSubToggle(
+                      isDark: isDark,
                       label: 'Подписи групп электрики',
                       value: layers.showElectricalLabels,
                       onChanged: (v) {
@@ -132,6 +133,7 @@ class FilterFlyout extends StatelessWidget {
                       },
                     ),
                     _buildCompactSubToggle(
+                      isDark: isDark,
                       label: 'Размеры розеток/выключателей от стен',
                       value: layers.showSocketDimensions,
                       onChanged: (v) {
@@ -140,6 +142,7 @@ class FilterFlyout extends StatelessWidget {
                       },
                     ),
                     _buildCompactSubToggle(
+                      isDark: isDark,
                       label: 'Размеры светильников до стен',
                       value: layers.showLightDimensions,
                       onChanged: (v) {
@@ -148,6 +151,7 @@ class FilterFlyout extends StatelessWidget {
                       },
                     ),
                     _buildCompactSubToggle(
+                      isDark: isDark,
                       label: 'Штробы и кабель',
                       value: layers.showCableRouting,
                       onChanged: (v) {
@@ -156,6 +160,7 @@ class FilterFlyout extends StatelessWidget {
                       },
                     ),
                     _buildCompactSubToggle(
+                      isDark: isDark,
                       label: 'Связи выключатель ↔ свет',
                       value: layers.showSwitchLinks,
                       onChanged: (v) {
@@ -288,37 +293,44 @@ class FilterFlyout extends StatelessWidget {
   }
 
   Widget _buildCompactSubToggle({
+    required bool isDark,
     required String label,
     required bool value,
     required ValueChanged<bool> onChanged,
   }) {
-    return InkWell(
-      onTap: () => onChanged(!value),
-      borderRadius: BorderRadius.circular(6),
-      child: SizedBox(
-        height: 24,
-        child: Row(
-          children: [
-            SizedBox(
-              width: 24,
-              height: 24,
-              child: Checkbox(
-                value: value,
-                onChanged: (v) => onChanged(v ?? false),
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                visualDensity: VisualDensity.compact,
+    return SizedBox(
+      height: 24,
+      child: InkWell(
+        onTap: () => onChanged(!value),
+        borderRadius: BorderRadius.circular(6),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: value ? FontWeight.w600 : FontWeight.w500,
+                    color: value
+                        ? (isDark ? Colors.white : const Color(0xFF0F172A))
+                        : (isDark ? Colors.white38 : const Color(0xFF94A3B8)),
+                  ),
+                ),
               ),
-            ),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 10.5),
+              Transform.scale(
+                scale: 0.65,
+                child: Switch(
+                  value: value,
+                  onChanged: onChanged,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -333,13 +345,13 @@ class FilterFlyout extends StatelessWidget {
     required bool value,
     required ValueChanged<bool> onChanged,
   }) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 1.0),
+    return SizedBox(
+      height: 28,
       child: InkWell(
         onTap: () => onChanged(!value),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(6),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          padding: const EdgeInsets.symmetric(horizontal: 4),
           child: Row(
             children: [
               Icon(
@@ -362,10 +374,13 @@ class FilterFlyout extends StatelessWidget {
                   ),
                 ),
               ),
-              Switch(
-                value: value,
-                onChanged: onChanged,
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              Transform.scale(
+                scale: 0.75,
+                child: Switch(
+                  value: value,
+                  onChanged: onChanged,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
               ),
             ],
           ),

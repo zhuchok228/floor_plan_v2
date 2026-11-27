@@ -17,6 +17,57 @@ class ConstructionFlyout extends StatefulWidget {
 
 class _ConstructionFlyoutState extends State<ConstructionFlyout> {
   final ScrollController _scrollCtrl = ScrollController();
+  int _selectedCategoryIndex = 0; // 0: Все, 1: Окна, 2: Двери, 3: Стены, 4: Конструктив
+
+  Widget _buildCategoryTab(
+    int index,
+    String title,
+    IconData icon,
+    bool isDark,
+  ) {
+    final isSelected = _selectedCategoryIndex == index;
+    return InkWell(
+      onTap: () => setState(() => _selectedCategoryIndex = index),
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? const Color(0xFF0D99FF)
+              : (isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9)),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: isSelected
+                ? const Color(0xFF0D99FF)
+                : (isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1)),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 13,
+              color: isSelected
+                  ? Colors.white
+                  : (isDark ? Colors.white70 : const Color(0xFF475569)),
+            ),
+            const SizedBox(width: 4),
+            Text(
+              title,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                color: isSelected
+                    ? Colors.white
+                    : (isDark ? Colors.white : const Color(0xFF0F172A)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   void dispose() {
@@ -76,175 +127,243 @@ class _ConstructionFlyoutState extends State<ConstructionFlyout> {
               color: isDark ? Colors.white24 : const Color(0xFFE2E8F0),
               height: 10,
             ),
-            _sectionHeader(
-              isDark,
-              Icons.window_outlined,
-              'Окна:',
-              const Color(0xFF38BDF8),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  _buildCategoryTab(0, 'Все', Icons.apps_rounded, isDark),
+                  const SizedBox(width: 4),
+                  _buildCategoryTab(1, 'Окна', Icons.window_outlined, isDark),
+                  const SizedBox(width: 4),
+                  _buildCategoryTab(2, 'Двери', Icons.door_front_door_outlined, isDark),
+                  const SizedBox(width: 4),
+                  _buildCategoryTab(3, 'Стены', Icons.edit_road, isDark),
+                ],
+              ),
             ),
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                _choiceChip(
-                  isDark: isDark,
-                  label: '⚙️ Свой размер',
-                  subtitle: 'Ш × В',
-                  isSelected: ui.selectedTool == EditorTool.addWindow &&
-                      ui.pendingWindowPreset == null,
-                  color: const Color(0xFF38BDF8),
-                  onTap: () {
-                    ui.setPendingWindowPreset(null);
-                    ui.setSelectedTool(EditorTool.addWindow);
-                    ui.setActiveDockFlyout(ActiveDockFlyout.none);
-                  },
-                ),
-                _choiceChip(
-                  isDark: isDark,
-                  label: '1-створчатое',
-                  subtitle: '0.8×1.4м',
-                  isSelected: false,
-                  color: const Color(0xFF38BDF8),
-                  onTap: () {
-                    ui.setPendingWindowPreset((
-                      width: 0.80,
-                      height: 1.40,
-                      sill: 0.85,
-                      name: 'Одностворчатое окно',
-                    ));
-                    ui.setSelectedTool(EditorTool.addWindow);
-                    ui.setActiveDockFlyout(ActiveDockFlyout.none);
-                  },
-                ),
-                _choiceChip(
-                  isDark: isDark,
-                  label: '2-створчатое',
-                  subtitle: '1.4×1.4м',
-                  isSelected: false,
-                  color: const Color(0xFF38BDF8),
-                  onTap: () {
-                    ui.setPendingWindowPreset((
-                      width: 1.40,
-                      height: 1.40,
-                      sill: 0.85,
-                      name: 'Двустворчатое окно',
-                    ));
-                    ui.setSelectedTool(EditorTool.addWindow);
-                    ui.setActiveDockFlyout(ActiveDockFlyout.none);
-                  },
-                ),
-                _choiceChip(
-                  isDark: isDark,
-                  label: '3-створчатое',
-                  subtitle: '2.0×1.4м',
-                  isSelected: false,
-                  color: const Color(0xFF38BDF8),
-                  onTap: () {
-                    ui.setPendingWindowPreset((
-                      width: 2.00,
-                      height: 1.40,
-                      sill: 0.85,
-                      name: 'Трёхстворчатое окно',
-                    ));
-                    ui.setSelectedTool(EditorTool.addWindow);
-                    ui.setActiveDockFlyout(ActiveDockFlyout.none);
-                  },
-                ),
-                _choiceChip(
-                  isDark: isDark,
-                  label: 'Панорамное',
-                  subtitle: '2.4×2.2м',
-                  isSelected: false,
-                  color: const Color(0xFF38BDF8),
-                  onTap: () {
-                    ui.setPendingWindowPreset((
-                      width: 2.40,
-                      height: 2.20,
-                      sill: 0.0,
-                      name: 'Панорамное окно',
-                    ));
-                    ui.setSelectedTool(EditorTool.addWindow);
-                    ui.setActiveDockFlyout(ActiveDockFlyout.none);
-                  },
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            _sectionHeader(
-              isDark,
-              Icons.door_front_door_outlined,
-              'Двери:',
-              const Color(0xFF10B981),
-            ),
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                _choiceChip(
-                  isDark: isDark,
-                  label: '⚙️ Свой размер',
-                  subtitle: 'Ш × В',
-                  isSelected: ui.selectedTool == EditorTool.addDoor &&
-                      ui.isCustomDoorSelected,
-                  color: const Color(0xFF10B981),
-                  onTap: () {
-                    ui.setPendingDoorPreset(null, isCustom: true);
-                    ui.setSelectedTool(EditorTool.addDoor);
-                    ui.setActiveDockFlyout(ActiveDockFlyout.none);
-                  },
-                ),
-                _choiceChip(
-                  isDark: isDark,
-                  label: 'Межкомнатная',
-                  subtitle: '0.8×2.1м',
-                  isSelected: false,
-                  color: const Color(0xFF10B981),
-                  onTap: () {
-                    ui.setPendingDoorPreset(
-                      (width: 0.80, height: 2.10, name: 'Межкомнатная дверь'),
-                      isCustom: false,
-                    );
-                    ui.setSelectedTool(EditorTool.addDoor);
-                    ui.setActiveDockFlyout(ActiveDockFlyout.none);
-                  },
-                ),
-                _choiceChip(
-                  isDark: isDark,
-                  label: 'Входная',
-                  subtitle: '0.95×2.1м',
-                  isSelected: false,
-                  color: const Color(0xFF10B981),
-                  onTap: () {
-                    ui.setPendingDoorPreset(
-                      (width: 0.95, height: 2.10, name: 'Входная дверь'),
-                      isCustom: false,
-                    );
-                    ui.setSelectedTool(EditorTool.addDoor);
-                    ui.setActiveDockFlyout(ActiveDockFlyout.none);
-                  },
-                ),
-                _choiceChip(
-                  isDark: isDark,
-                  label: 'Раздвижная',
-                  subtitle: '1.2×2.15м',
-                  isSelected: false,
-                  color: const Color(0xFF10B981),
-                  onTap: () {
-                    ui.setPendingDoorPreset(
-                      (width: 1.20, height: 2.15, name: 'Раздвижная дверь'),
-                      isCustom: false,
-                    );
-                    ui.setSelectedTool(EditorTool.addDoor);
-                    ui.setActiveDockFlyout(ActiveDockFlyout.none);
-                  },
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
+            if (_selectedCategoryIndex == 0 || _selectedCategoryIndex == 1) ...[
+              _sectionHeader(
+                isDark,
+                Icons.window_outlined,
+                'Окна:',
+                const Color(0xFF38BDF8),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  _choiceChip(
+                    isDark: isDark,
+                    label: '⚙️ Свой размер',
+                    subtitle: 'Ш × В',
+                    isSelected: ui.selectedTool == EditorTool.addWindow &&
+                        ui.pendingWindowPreset == null,
+                    color: const Color(0xFF38BDF8),
+                    onTap: () {
+                      ui.setPendingWindowPreset(null);
+                      ui.setSelectedTool(EditorTool.addWindow);
+                      ui.setActiveDockFlyout(ActiveDockFlyout.none);
+                    },
+                  ),
+                  _choiceChip(
+                    isDark: isDark,
+                    label: '1-створчатое',
+                    subtitle: '0.8×1.4м',
+                    isSelected: false,
+                    color: const Color(0xFF38BDF8),
+                    onTap: () {
+                      ui.setPendingWindowPreset((
+                        width: 0.80,
+                        height: 1.40,
+                        sill: 0.85,
+                        name: 'Одностворчатое окно',
+                      ));
+                      ui.setSelectedTool(EditorTool.addWindow);
+                      ui.setActiveDockFlyout(ActiveDockFlyout.none);
+                    },
+                  ),
+                  _choiceChip(
+                    isDark: isDark,
+                    label: '2-створчатое',
+                    subtitle: '1.4×1.4м',
+                    isSelected: false,
+                    color: const Color(0xFF38BDF8),
+                    onTap: () {
+                      ui.setPendingWindowPreset((
+                        width: 1.40,
+                        height: 1.40,
+                        sill: 0.85,
+                        name: 'Двустворчатое окно',
+                      ));
+                      ui.setSelectedTool(EditorTool.addWindow);
+                      ui.setActiveDockFlyout(ActiveDockFlyout.none);
+                    },
+                  ),
+                  _choiceChip(
+                    isDark: isDark,
+                    label: '3-створчатое',
+                    subtitle: '2.0×1.4м',
+                    isSelected: false,
+                    color: const Color(0xFF38BDF8),
+                    onTap: () {
+                      ui.setPendingWindowPreset((
+                        width: 2.00,
+                        height: 1.40,
+                        sill: 0.85,
+                        name: 'Трёхстворчатое окно',
+                      ));
+                      ui.setSelectedTool(EditorTool.addWindow);
+                      ui.setActiveDockFlyout(ActiveDockFlyout.none);
+                    },
+                  ),
+                  _choiceChip(
+                    isDark: isDark,
+                    label: 'Панорамное',
+                    subtitle: '2.4×2.2м',
+                    isSelected: false,
+                    color: const Color(0xFF38BDF8),
+                    onTap: () {
+                      ui.setPendingWindowPreset((
+                        width: 2.40,
+                        height: 2.20,
+                        sill: 0.0,
+                        name: 'Панорамное окно',
+                      ));
+                      ui.setSelectedTool(EditorTool.addWindow);
+                      ui.setActiveDockFlyout(ActiveDockFlyout.none);
+                    },
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+            ],
+            if (_selectedCategoryIndex == 0 || _selectedCategoryIndex == 2) ...[
+              _sectionHeader(
+                isDark,
+                Icons.door_front_door_outlined,
+                'Двери:',
+                const Color(0xFF10B981),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  _choiceChip(
+                    isDark: isDark,
+                    label: '⚙️ Свой размер',
+                    subtitle: 'Ш × В',
+                    isSelected: ui.selectedTool == EditorTool.addDoor &&
+                        ui.isCustomDoorSelected,
+                    color: const Color(0xFF10B981),
+                    onTap: () {
+                      ui.setPendingDoorPreset(null, isCustom: true);
+                      ui.setSelectedTool(EditorTool.addDoor);
+                      ui.setActiveDockFlyout(ActiveDockFlyout.none);
+                    },
+                  ),
+                  _choiceChip(
+                    isDark: isDark,
+                    label: 'Межкомнатная',
+                    subtitle: '0.8×2.1м',
+                    isSelected: false,
+                    color: const Color(0xFF10B981),
+                    onTap: () {
+                      ui.setPendingDoorPreset(
+                        (width: 0.80, height: 2.10, name: 'Межкомнатная дверь'),
+                        isCustom: false,
+                      );
+                      ui.setSelectedTool(EditorTool.addDoor);
+                      ui.setActiveDockFlyout(ActiveDockFlyout.none);
+                    },
+                  ),
+                  _choiceChip(
+                    isDark: isDark,
+                    label: 'Входная',
+                    subtitle: '0.95×2.1м',
+                    isSelected: false,
+                    color: const Color(0xFF10B981),
+                    onTap: () {
+                      ui.setPendingDoorPreset(
+                        (width: 0.95, height: 2.10, name: 'Входная дверь'),
+                        isCustom: false,
+                      );
+                      ui.setSelectedTool(EditorTool.addDoor);
+                      ui.setActiveDockFlyout(ActiveDockFlyout.none);
+                    },
+                  ),
+                  _choiceChip(
+                    isDark: isDark,
+                    label: 'Раздвижная',
+                    subtitle: '1.2×2.15м',
+                    isSelected: false,
+                    color: const Color(0xFF10B981),
+                    onTap: () {
+                      ui.setPendingDoorPreset(
+                        (width: 1.20, height: 2.15, name: 'Раздвижная дверь'),
+                        isCustom: false,
+                      );
+                      ui.setSelectedTool(EditorTool.addDoor);
+                      ui.setActiveDockFlyout(ActiveDockFlyout.none);
+                    },
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+            ],
+            if (_selectedCategoryIndex == 0 || _selectedCategoryIndex == 3) ...[
             Row(
               children: [
+                Expanded(
+                  child: InkWell(
+                    onTap: () {
+                      ui.setSelectedTool(EditorTool.drawWall);
+                      ui.setActiveDockFlyout(ActiveDockFlyout.none);
+                    },
+                    borderRadius: BorderRadius.circular(8),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: ui.selectedTool == EditorTool.drawWall
+                            ? const Color(0xFFF59E0B)
+                            : const Color(0xFFF59E0B).withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: const Color(0xFFF59E0B).withValues(alpha: 0.4),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.edit_road,
+                            size: 16,
+                            color: ui.selectedTool == EditorTool.drawWall
+                                ? Colors.white
+                                : const Color(0xFFF59E0B),
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            'Произвольно',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 11,
+                              color: ui.selectedTool == EditorTool.drawWall
+                                  ? Colors.white
+                                  : const Color(0xFFF59E0B),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
                 Expanded(
                   child: InkWell(
                     onTap: () {
@@ -254,32 +373,37 @@ class _ConstructionFlyoutState extends State<ConstructionFlyout> {
                     borderRadius: BorderRadius.circular(8),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
+                        horizontal: 4,
                         vertical: 8,
                       ),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF0D99FF).withValues(alpha: 0.15),
+                        color: ui.selectedTool == EditorTool.drawRoomBox
+                            ? const Color(0xFF0D99FF)
+                            : const Color(0xFF0D99FF).withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(
-                          color:
-                              const Color(0xFF0D99FF).withValues(alpha: 0.4),
+                          color: const Color(0xFF0D99FF).withValues(alpha: 0.4),
                         ),
                       ),
-                      child: const Row(
+                      child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Icon(
                             Icons.crop_square_rounded,
-                            size: 18,
-                            color: Color(0xFF0D99FF),
+                            size: 16,
+                            color: ui.selectedTool == EditorTool.drawRoomBox
+                                ? Colors.white
+                                : const Color(0xFF0D99FF),
                           ),
-                          SizedBox(width: 6),
+                          const SizedBox(width: 4),
                           Text(
                             'Коробка',
                             style: TextStyle(
                               fontWeight: FontWeight.bold,
-                              fontSize: 12,
-                              color: Color(0xFF0D99FF),
+                              fontSize: 11,
+                              color: ui.selectedTool == EditorTool.drawRoomBox
+                                  ? Colors.white
+                                  : const Color(0xFF0D99FF),
                             ),
                           ),
                         ],
@@ -287,7 +411,7 @@ class _ConstructionFlyoutState extends State<ConstructionFlyout> {
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
                 Expanded(
                   child: InkWell(
                     onTap: () =>
@@ -295,15 +419,14 @@ class _ConstructionFlyoutState extends State<ConstructionFlyout> {
                     borderRadius: BorderRadius.circular(8),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
+                        horizontal: 4,
                         vertical: 8,
                       ),
                       decoration: BoxDecoration(
                         color: const Color(0xFF059669).withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(
-                          color:
-                              const Color(0xFF059669).withValues(alpha: 0.4),
+                          color: const Color(0xFF059669).withValues(alpha: 0.4),
                         ),
                       ),
                       child: const Row(
@@ -311,15 +434,15 @@ class _ConstructionFlyoutState extends State<ConstructionFlyout> {
                         children: [
                           Icon(
                             Icons.dashboard_outlined,
-                            size: 18,
+                            size: 16,
                             color: Color(0xFF059669),
                           ),
-                          SizedBox(width: 6),
+                          SizedBox(width: 4),
                           Text(
                             'Шаблоны',
                             style: TextStyle(
                               fontWeight: FontWeight.bold,
-                              fontSize: 12,
+                              fontSize: 11,
                               color: Color(0xFF059669),
                             ),
                           ),
@@ -330,6 +453,7 @@ class _ConstructionFlyoutState extends State<ConstructionFlyout> {
                 ),
               ],
             ),
+          ],
           ],
         ),
       ),

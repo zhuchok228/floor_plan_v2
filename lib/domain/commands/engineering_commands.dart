@@ -186,6 +186,10 @@ class UpdateHeatedFloorZoneCommand extends CadCommand {
   final String zoneId;
   final String? name;
   final double? wattagePerSqM;
+  final double? pipeSpacingMm;
+  final int? pipeDiameterMm;
+  final double? feedLengthM;
+  final bool? isElectric;
   @override
   final String? mergeKey;
 
@@ -195,6 +199,10 @@ class UpdateHeatedFloorZoneCommand extends CadCommand {
     required this.zoneId,
     this.name,
     this.wattagePerSqM,
+    this.pipeSpacingMm,
+    this.pipeDiameterMm,
+    this.feedLengthM,
+    this.isElectric,
     this.mergeKey,
   });
 
@@ -212,6 +220,10 @@ class UpdateHeatedFloorZoneCommand extends CadCommand {
       hf.totalWatts =
           double.parse((hf.netAreaSqM * hf.wattagePerSqM).toStringAsFixed(0));
     }
+    if (pipeSpacingMm != null) hf.pipeSpacingMm = pipeSpacingMm!.clamp(50.0, 400.0);
+    if (pipeDiameterMm != null) hf.pipeDiameterMm = pipeDiameterMm!;
+    if (feedLengthM != null) hf.feedLengthM = feedLengthM!.clamp(0.0, 100.0);
+    if (isElectric != null) hf.isElectric = isElectric!;
   }
 
   @override
@@ -235,6 +247,10 @@ class UpdateHeatedFloorZoneCommand extends CadCommand {
       zoneId: zoneId,
       name: next.name ?? name,
       wattagePerSqM: next.wattagePerSqM ?? wattagePerSqM,
+      pipeSpacingMm: next.pipeSpacingMm ?? pipeSpacingMm,
+      pipeDiameterMm: next.pipeDiameterMm ?? pipeDiameterMm,
+      feedLengthM: next.feedLengthM ?? feedLengthM,
+      isElectric: next.isElectric ?? isElectric,
       mergeKey: mergeKey,
     );
     merged._before = _before;

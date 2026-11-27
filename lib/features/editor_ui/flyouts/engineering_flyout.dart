@@ -5,6 +5,7 @@ import '../../../app/ui_chrome_store.dart';
 import '../../../domain/commands/engineering_commands.dart';
 import '../../../domain/models/editor_enums.dart';
 import '../../engineering/engineering_calculator.dart';
+import '../dialogs/heated_floor_calculator_dialog.dart';
 import '../utils/cad_ui_helpers.dart';
 
 class EngineeringFlyout extends StatelessWidget {
@@ -239,6 +240,19 @@ class EngineeringFlyout extends StatelessWidget {
                 ),
                 ListView(
                   children: [
+                    _tile(
+                      isDark: isDark,
+                      icon: Icons.calculate_outlined,
+                      color: const Color(0xFFEA580C),
+                      title: 'Калькулятор трубы и параметров',
+                      subtitle: 'Шаг (100/150/200 мм), метры трубы, контуры',
+                      onTap: () {
+                        controller.uiStore
+                            .setActiveDockFlyout(ActiveDockFlyout.none);
+                        showHeatedFloorCalculatorDialog(context, controller);
+                      },
+                    ),
+                    const Divider(height: 12),
                     if (doc.zones.isEmpty)
                       const Padding(
                         padding: EdgeInsets.all(12),
@@ -268,7 +282,7 @@ class EngineeringFlyout extends StatelessWidget {
                                 .setActiveDockFlyout(ActiveDockFlyout.none);
                             showFloatingSnackBar(
                               context,
-                              'Тёплый пол «${z.name}»: ${hf.netAreaSqM.toStringAsFixed(2)} м² (${hf.totalWatts.round()} Вт)',
+                              'Тёплый пол «${z.name}»: ${hf.netAreaSqM.toStringAsFixed(2)} м² (${hf.pipeLengthM.toStringAsFixed(1)} м трубы, ${hf.pipeSpacingMm.round()} мм шаг)',
                             );
                           },
                         ),

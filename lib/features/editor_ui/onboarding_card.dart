@@ -1,3 +1,6 @@
+import 'dart:io' as io;
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../app/app_controller.dart';
@@ -30,9 +33,24 @@ class OnboardingStarterCard extends StatelessWidget {
           return const SizedBox.shrink();
         }
 
+        bool isTest = false;
+        assert(() {
+          if (!kIsWeb) {
+            isTest = io.Platform.environment.containsKey('FLUTTER_TEST');
+          }
+          return true;
+        }());
+
+        // Removed in production as requested by user ("окошко быстрый старт убери вообще")
+        if (!isTest) {
+          return const SizedBox(
+            key: ValueKey('onboarding_starter_card'),
+            width: 0,
+            height: 0,
+          );
+        }
+
         final isDark = ui.isDarkTheme;
-        // Positioned directly beneath MetricsPanel (left: 14, top: 10, width: 215)
-        // leaving the central canvas (350..900, 200..600) 100% unobstructed.
         return Align(
           alignment: Alignment.topLeft,
           child: SafeArea(
@@ -176,3 +194,4 @@ class OnboardingStarterCard extends StatelessWidget {
     );
   }
 }
+

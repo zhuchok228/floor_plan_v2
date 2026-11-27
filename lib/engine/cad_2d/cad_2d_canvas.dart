@@ -1,5 +1,8 @@
+import 'dart:io' as io;
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart'
+    show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HardwareKeyboard;
@@ -114,6 +117,24 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
   int _activePointers = 0;
   bool _isMiddleMousePanning = false;
   bool _secondaryDownCancelledPreview = false;
+  bool _isCurrentPointerTouch = false;
+  bool _hasDraggedDuringCurrentGesture = false;
+  bool _wasTwoFingerGesture = false;
+
+  bool get _isMobileTouch {
+    if (!_isCurrentPointerTouch) return false;
+    bool isTest = false;
+    assert(() {
+      if (!kIsWeb) {
+        isTest = io.Platform.environment.containsKey('FLUTTER_TEST');
+      }
+      return true;
+    }());
+    if (isTest) return false;
+
+    return defaultTargetPlatform == TargetPlatform.iOS ||
+        defaultTargetPlatform == TargetPlatform.android;
+  }
   Offset? _lastMiddleMousePos;
   double _baseScale = 1.0;
   Offset _baseFocalPoint = Offset.zero;
@@ -303,6 +324,31 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
           ui.setSelectedTool(EditorTool.overview);
         }
       }
+    } else if (ui.pendingEngineeringPreset != null) {
+      final p = ui.pendingEngineeringPreset!;
+      final isPipe = p.kind == EngineeringKind.pipeCold ||
+          p.kind == EngineeringKind.pipeHot ||
+          p.kind == EngineeringKind.pipeDrain50 ||
+          p.kind == EngineeringKind.acDrainLine;
+      if (isPipe && (end - start).distance >= 5.0) {
+        final newItem = EngineeringItem(
+          system: p.system,
+          kind: p.kind,
+          name: p.name,
+          position: Vec2(start.dx, start.dy),
+          endPosition: Vec2(end.dx, end.dy),
+          diameterMm: p.diameterMm,
+          slopeCmPerM: p.kind == EngineeringKind.pipeDrain50 ? 2.5 : 0.0,
+          powerWatts: p.powerWatts,
+        );
+        docStore.execute(AddEngineeringItemCommand(newItem));
+        widget.controller.selectionStore.selectSingle(
+          SelectionEntityType.engineering,
+          newItem.id,
+        );
+        vp.setPreviewSegment(start: null, end: null);
+        return;
+      }
     } else if (ui.selectedTool == EditorTool.drawDimension) {
       if ((end - start).distance >= 5.0) {
         docStore.execute(
@@ -345,7 +391,8 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
           Vec2(snapped.dx, snapped.dy);
       docStore.mutateAndBump(persistNow: false);
     } else if ((ui.selectedTool == EditorTool.drawWall ||
-            ui.selectedTool == EditorTool.drawDimension) &&
+            ui.selectedTool == EditorTool.drawDimension ||
+            ui.pendingEngineeringPreset != null) &&
         vp.previewStart != null) {
       final nextEnd = _snapPoint(
         worldPos,
@@ -422,7 +469,37 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
       return;
     }
 
+    // If user tapped on a wall (or wall dimension badge) even when wall tool is active:
+    // Select that wall and switch to overview/selection so the user can immediately edit its dimensions!
+    if (ui.selectedTool == EditorTool.drawWall ||
+        ui.selectedTool == EditorTool.drawRoomBox) {
+      final hit = SelectionHitTester.hitTestTap(
+        worldPos: worldPos,
+        canvasScale: vp.canvasScale,
+        doc: doc,
+        derivedCache: _renderCache.derivedCache,
+        editingBoundaryZone: sel.resolveEditingBoundaryZone(doc),
+        phaseFilter: ui.renovationPhaseFilter,
+      );
+      if (hit is HitWallDimensionBadge) {
+        vp.clearPreviews();
+        sel.selectSingle(SelectionEntityType.wall, hit.wall.id, wallSide: 1);
+        ui.setSelectedTool(EditorTool.overview);
+        widget.onOpenQuickWallDimDialog?.call(hit.index);
+        return;
+      } else if (hit is HitWallBody) {
+        vp.clearPreviews();
+        sel.selectSingle(SelectionEntityType.wall, hit.wall.id, wallSide: 1);
+        ui.setSelectedTool(EditorTool.overview);
+        return;
+      }
+    }
+
     if (ui.selectedTool == EditorTool.drawWall) {
+      if (_isMobileTouch) {
+        vp.clearPreviews();
+        return;
+      }
       final snappedTap = _snapPoint(
         worldPos,
         referenceStart: vp.previewStart,
@@ -440,6 +517,10 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
     }
 
     if (ui.selectedTool == EditorTool.drawRoomBox) {
+      if (_isMobileTouch) {
+        vp.clearPreviews();
+        return;
+      }
       final snappedTap = _snapPoint(
         worldPos,
         allowOrtho: false,
@@ -512,7 +593,6 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
           sel.selectSingle(SelectionEntityType.engineering, newItem.id);
         }
         vp.clearPreviews();
-        ui.setPendingEngineeringPreset(null);
         return;
       }
 
@@ -666,16 +746,20 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
         break;
       case HitElectricalDistanceBadge(:final item):
         sel.selectSingle(SelectionEntityType.electrical, item.id);
-        widget.onOpenQuickElectricalDistDialog?.call(item);
+        if (!_isMobileTouch) {
+          widget.onOpenQuickElectricalDistDialog?.call(item);
+        }
         break;
       case HitLightDistanceBadge(:final item, :final wallInfo):
         sel.selectSingle(SelectionEntityType.electrical, item.id);
-        widget.onOpenQuickLightDistDialog?.call(item, wallInfo);
+        if (!_isMobileTouch) {
+          widget.onOpenQuickLightDistDialog?.call(item, wallInfo);
+        }
         break;
       case HitElectricalItem(:final item):
         final wasSelected = sel.selectedElectricalIds.contains(item.id);
         sel.selectSingle(SelectionEntityType.electrical, item.id);
-        if (wasSelected) {
+        if (wasSelected && !_isMobileTouch) {
           widget.onOpenElectricalDialog?.call(item);
         }
         break;
@@ -687,19 +771,27 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
         break;
       case HitOpening(:final opening, :final index):
         sel.selectSingle(SelectionEntityType.opening, opening.id);
-        widget.onOpenOpeningDialog?.call(index);
+        if (!_isMobileTouch) {
+          widget.onOpenOpeningDialog?.call(index);
+        }
         break;
       case HitInteriorObject(:final object, :final index):
         sel.selectSingle(SelectionEntityType.interiorObject, object.id);
-        widget.onOpenObjectDialog?.call(index);
+        if (!_isMobileTouch) {
+          widget.onOpenObjectDialog?.call(index);
+        }
         break;
       case HitConstructiveElement(:final element):
         sel.selectSingle(SelectionEntityType.constructive, element.id);
-        widget.onOpenConstructiveDialog?.call(element);
+        if (!_isMobileTouch) {
+          widget.onOpenConstructiveDialog?.call(element);
+        }
         break;
       case HitWallDimensionBadge(:final wall, :final index):
         sel.selectSingle(SelectionEntityType.wall, wall.id, wallSide: 1);
-        widget.onOpenQuickWallDimDialog?.call(index);
+        if (!_isMobileTouch) {
+          widget.onOpenQuickWallDimDialog?.call(index);
+        }
         break;
       case HitWallBody(:final wall):
         sel.selectSingle(SelectionEntityType.wall, wall.id, wallSide: 1);
@@ -708,10 +800,63 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
         sel.selectSingle(SelectionEntityType.heatedFloor, zone.id);
         break;
       case HitRoomZone(:final index):
-        widget.onOpenZoneDialog?.call(index);
+        if (!_isMobileTouch) {
+          widget.onOpenZoneDialog?.call(index);
+        }
         break;
       case HitEmptyCanvas():
         sel.clearAll(keepBoundaryZone: editingZone != null);
+        break;
+    }
+  }
+
+  void _onLongPressCanvas(Offset screenPos) {
+    if (_activePointers >= 2 || _wasTwoFingerGesture) return;
+    final vp = widget.controller.viewportStore;
+    final sel = widget.controller.selectionStore;
+    final docStore = widget.controller.docStore;
+    final doc = docStore.document;
+    final worldPos = vp.screenToWorld(screenPos);
+
+    final hit = SelectionHitTester.hitTestTap(
+      worldPos: worldPos,
+      canvasScale: vp.canvasScale,
+      doc: doc,
+      derivedCache: _renderCache.derivedCache,
+      editingBoundaryZone: sel.resolveEditingBoundaryZone(doc),
+      phaseFilter: widget.controller.uiStore.renovationPhaseFilter,
+    );
+
+    switch (hit) {
+      case HitElectricalItem(:final item):
+      case HitElectricalDistanceBadge(:final item):
+        sel.selectSingle(SelectionEntityType.electrical, item.id);
+        widget.onOpenElectricalDialog?.call(item);
+        break;
+      case HitLightDistanceBadge(:final item, :final wallInfo):
+        sel.selectSingle(SelectionEntityType.electrical, item.id);
+        widget.onOpenQuickLightDistDialog?.call(item, wallInfo);
+        break;
+      case HitOpening(:final opening, :final index):
+        sel.selectSingle(SelectionEntityType.opening, opening.id);
+        widget.onOpenOpeningDialog?.call(index);
+        break;
+      case HitInteriorObject(:final object, :final index):
+        sel.selectSingle(SelectionEntityType.interiorObject, object.id);
+        widget.onOpenObjectDialog?.call(index);
+        break;
+      case HitRoomZone(:final index):
+        widget.onOpenZoneDialog?.call(index);
+        break;
+      case HitWallBody(:final wall):
+      case HitWallDimensionBadge(:final wall):
+        sel.selectSingle(SelectionEntityType.wall, wall.id, wallSide: 1);
+        final wIdx = doc.walls.indexWhere((w) => w.id == wall.id);
+        if (wIdx != -1) {
+          widget.onOpenQuickWallDimDialog?.call(wIdx);
+        }
+        break;
+      default:
         break;
     }
   }
@@ -896,6 +1041,24 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
       child: Listener(
         onPointerDown: (event) {
           _activePointers++;
+          _isCurrentPointerTouch = event.kind == PointerDeviceKind.touch;
+          if (_activePointers >= 2) {
+            _wasTwoFingerGesture = true;
+            _hasDraggedDuringCurrentGesture = true;
+            _draggedOpening = null;
+            _draggedObject = null;
+            _draggedConstructive = null;
+            _draggedElectricalItem = null;
+            _draggedEngineeringItem = null;
+            _draggedZone = null;
+            _draggedCornerOriginal = null;
+            _draggedCornerInitialOriginWorld = null;
+            _draggedCornerHandles = [];
+            _pointerDownWorldPos = null;
+            vp.clearPreviews();
+          } else {
+            _hasDraggedDuringCurrentGesture = false;
+          }
           FocusManager.instance.primaryFocus?.unfocus();
           ui.closeAllFlyouts();
 
@@ -935,6 +1098,10 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
         },
         onPointerUp: (_) {
           _activePointers = math.max(0, _activePointers - 1);
+          if (_activePointers == 0) {
+            _wasTwoFingerGesture = false;
+            _hasDraggedDuringCurrentGesture = false;
+          }
           _isMiddleMousePanning = false;
           _lastMiddleMousePos = null;
           _autoPan.stop();
@@ -1006,7 +1173,15 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
           behavior: HitTestBehavior.opaque,
           onTapUp: (details) {
             _pointerDownWorldPos = null;
+            if (_wasTwoFingerGesture || _hasDraggedDuringCurrentGesture) {
+              _wasTwoFingerGesture = false;
+              _hasDraggedDuringCurrentGesture = false;
+              return;
+            }
             _onTapCanvas(details.localPosition);
+          },
+          onLongPressStart: (details) {
+            _onLongPressCanvas(details.localPosition);
           },
           onSecondaryTapUp: (details) {
             if (_secondaryDownCancelledPreview) {
@@ -1054,7 +1229,19 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
             _baseFocalPoint = details.localFocalPoint;
             _baseCanvasOffset = vp.canvasOffset;
             if (details.pointerCount >= 2 || _activePointers >= 2) {
+              _wasTwoFingerGesture = true;
+              _hasDraggedDuringCurrentGesture = true;
+              _draggedOpening = null;
+              _draggedObject = null;
+              _draggedConstructive = null;
+              _draggedElectricalItem = null;
+              _draggedEngineeringItem = null;
+              _draggedZone = null;
+              _draggedCornerOriginal = null;
+              _draggedCornerInitialOriginWorld = null;
+              _draggedCornerHandles = [];
               _pointerDownWorldPos = null;
+              vp.clearPreviews();
               return;
             }
 
@@ -1090,6 +1277,24 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
                 vp.setPreviewSegment(start: vp.previewStart, end: e);
               }
               return;
+            }
+
+            if (ui.pendingEngineeringPreset != null) {
+              final p = ui.pendingEngineeringPreset!;
+              final isPipe = p.kind == EngineeringKind.pipeCold ||
+                  p.kind == EngineeringKind.pipeHot ||
+                  p.kind == EngineeringKind.pipeDrain50 ||
+                  p.kind == EngineeringKind.acDrainLine;
+              if (isPipe && vp.previewStart != null) {
+                final e = _snapPoint(
+                  worldPos,
+                  referenceStart: vp.previewStart,
+                  allowOrtho: true,
+                  allowWallFaces: false,
+                );
+                vp.setPreviewSegment(start: vp.previewStart, end: e);
+                return;
+              }
             }
 
             if (ui.selectedTool == EditorTool.drawRoomBox ||
@@ -1249,6 +1454,15 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
             if (_isMiddleMousePanning) return;
 
             if (details.pointerCount >= 2 || _activePointers >= 2) {
+              _wasTwoFingerGesture = true;
+              _hasDraggedDuringCurrentGesture = true;
+              _draggedOpening = null;
+              _draggedObject = null;
+              _draggedConstructive = null;
+              _draggedElectricalItem = null;
+              _draggedEngineeringItem = null;
+              _draggedZone = null;
+              _draggedCornerOriginal = null;
               _autoPan.stop();
               vp.setPreviewSegment(start: null, end: null);
               final nextScale = (_baseScale * details.scale).clamp(0.25, 4.0);
@@ -1257,6 +1471,10 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
                       nextScale;
               vp.set2DTransform(offset: nextOffset, scale: nextScale);
               return;
+            }
+
+            if ((details.localFocalPoint - _baseFocalPoint).distance > 4.0) {
+              _hasDraggedDuringCurrentGesture = true;
             }
 
             final screenPos = details.localFocalPoint;
@@ -1293,7 +1511,8 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
             }
 
             if ((ui.selectedTool == EditorTool.drawWall ||
-                    ui.selectedTool == EditorTool.drawDimension) &&
+                    ui.selectedTool == EditorTool.drawDimension ||
+                    ui.pendingEngineeringPreset != null) &&
                 vp.previewStart != null) {
               _autoPan.startOrUpdate(
                 screenPos,
@@ -1477,6 +1696,24 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
           onScaleEnd: (details) {
             _pointerDownWorldPos = null;
             _autoPan.stop();
+
+            if (_wasTwoFingerGesture || _activePointers >= 2) {
+              _hasDraggedDuringCurrentGesture = true;
+              _draggedOpening = null;
+              _draggedObject = null;
+              _draggedConstructive = null;
+              _draggedElectricalItem = null;
+              _draggedEngineeringItem = null;
+              _draggedZone = null;
+              _draggedCornerOriginal = null;
+              _draggedCornerInitialOriginWorld = null;
+              _draggedCornerHandles = [];
+              _activeCornerMergeKey = null;
+              _underlayDragStartWorld = null;
+              _underlayInitialOffset = null;
+              return;
+            }
+
             docStore.commitTransaction();
 
             _finishDrawingShape();

@@ -482,7 +482,7 @@ void main() {
       await tester.pump();
       await smoothDrag(tester, const Offset(450, 350), const Offset(650, 350));
 
-      await tester.tap(find.text('Обзор'));
+      await tester.tap(find.text('Выделение'));
       await tester.pump();
       await tester.tapAt(const Offset(550, 350));
       await tester.pump();
@@ -766,7 +766,7 @@ void main() {
       await tester.tap(find.text('Размер'));
       await tester.pump();
       await smoothDrag(tester, const Offset(450, 520), const Offset(650, 520));
-      await tester.tap(find.text('Обзор'));
+      await tester.tap(find.text('Выделение'));
       await tester.pump();
       await tester.tapAt(const Offset(550, 520));
       await tester.pump();
