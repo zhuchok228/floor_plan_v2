@@ -52,6 +52,11 @@ class PropertyInspector extends StatelessWidget {
         final selectedEngineering = sel.resolvePrimaryEngineering(doc);
         final selectedHeatedFloor = sel.resolvePrimaryHeatedFloor(doc);
 
+        if (controller.uiStore.isDraggingEntity ||
+            !controller.uiStore.showPropertyInspector) {
+          return const SizedBox.shrink();
+        }
+
         if (selectedObject == null &&
             selectedWall == null &&
             selectedOpening == null &&
@@ -988,26 +993,6 @@ class PropertyInspector extends StatelessWidget {
                           UpdateHeatedFloorZoneCommand(
                             zoneId: selectedHeatedFloor.id,
                             name: trimmed,
-                          ),
-                        );
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 8),
-                  InspectorDimensionField(
-                    key: const ValueKey('hf_inspector_wattage'),
-                    label: 'Удельная мощность (Вт/м²)',
-                    value: selectedHeatedFloor.wattagePerSqM.round().toString(),
-                    isDarkTheme: isDark,
-                    onCommit: (val) {
-                      final parsed = double.tryParse(
-                        val.replaceAll(',', '.').trim(),
-                      );
-                      if (parsed != null && parsed >= 40.0 && parsed <= 400.0) {
-                        controller.docStore.execute(
-                          UpdateHeatedFloorZoneCommand(
-                            zoneId: selectedHeatedFloor.id,
-                            wattagePerSqM: parsed,
                           ),
                         );
                       }

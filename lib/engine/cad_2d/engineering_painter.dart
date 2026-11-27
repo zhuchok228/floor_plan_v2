@@ -57,28 +57,58 @@ abstract final class EngineeringPainter {
             ..strokeWidth = (isHfSel ? 2.6 : 1.6) / canvasScale,
         );
 
-        // Serpentine heating cable pattern clipped to inset polygon
+        // Water underfloor heating: Snail spiral pattern («улитка») clipped to inset polygon
         canvas.save();
         canvas.clipPath(path);
-        final snakePaint = Paint()
-          ..color = const Color(0xFFEA580C).withValues(alpha: 0.55)
+        final pipePaint = Paint()
+          ..color = const Color(0xFFEF4444).withValues(alpha: 0.70)
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.2 / canvasScale;
-        const stepCm = 22.0;
-        bool dirRight = true;
-        final snakePath = Path();
-        for (double y = minY + 10.0; y <= maxY - 10.0; y += stepCm) {
-          final xStart = dirRight ? minX + 8.0 : maxX - 8.0;
-          final xEnd = dirRight ? maxX - 8.0 : minX + 8.0;
-          if (y == minY + 10.0) {
-            snakePath.moveTo(xStart, y);
-          } else {
-            snakePath.lineTo(xStart, y);
-          }
-          snakePath.lineTo(xEnd, y);
-          dirRight = !dirRight;
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round
+          ..strokeWidth = 1.6 / canvasScale;
+
+        final stepCm = (hf.pipeSpacingMm > 0 ? hf.pipeSpacingMm / 10.0 : 15.0).clamp(10.0, 30.0);
+        final double doubleStep = stepCm * 2.0;
+
+        double curMinX = minX + stepCm * 0.5;
+        double curMaxX = maxX - stepCm * 0.5;
+        double curMinY = minY + stepCm * 0.5;
+        double curMaxY = maxY - stepCm * 0.5;
+
+        final forwardPts = <Offset>[];
+        final returnPts = <Offset>[];
+
+        while (curMaxX - curMinX >= doubleStep && curMaxY - curMinY >= doubleStep) {
+          // Feed loop inward
+          forwardPts.add(Offset(curMinX, curMinY));
+          forwardPts.add(Offset(curMaxX, curMinY));
+          forwardPts.add(Offset(curMaxX, curMaxY));
+          forwardPts.add(Offset(curMinX + doubleStep, curMaxY));
+          forwardPts.add(Offset(curMinX + doubleStep, curMinY + doubleStep));
+
+          // Return loop outward (interleaved between feed pipes)
+          returnPts.add(Offset(curMinX + stepCm, curMinY + stepCm));
+          returnPts.add(Offset(curMinX + stepCm, curMaxY - stepCm));
+          returnPts.add(Offset(curMaxX - stepCm, curMaxY - stepCm));
+          returnPts.add(Offset(curMaxX - stepCm, curMinY + stepCm));
+
+          curMinX += doubleStep;
+          curMaxX -= doubleStep;
+          curMinY += doubleStep;
+          curMaxY -= doubleStep;
         }
-        canvas.drawPath(snakePath, snakePaint);
+
+        final snailPath = Path();
+        if (forwardPts.isNotEmpty) {
+          snailPath.moveTo(forwardPts.first.dx, forwardPts.first.dy);
+          for (int i = 1; i < forwardPts.length; i++) {
+            snailPath.lineTo(forwardPts[i].dx, forwardPts[i].dy);
+          }
+          for (int i = returnPts.length - 1; i >= 0; i--) {
+            snailPath.lineTo(returnPts[i].dx, returnPts[i].dy);
+          }
+        }
+        canvas.drawPath(snailPath, pipePaint);
         canvas.restore();
 
         if (hf.thermostatPosition != null) {

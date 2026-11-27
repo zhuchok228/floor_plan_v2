@@ -475,6 +475,51 @@ class AppController {
     selectionStore.pruneMissing(doc);
   }
 
+  void applyFreeformDimensions() {
+    final doc = docStore.document;
+    if (doc.walls.isEmpty) return;
+
+    final wallLengths = uiStore.freeformWallLengths;
+    final walls = List<Wall>.from(doc.walls);
+    if (walls.isEmpty) return;
+
+    Vec2 curPt = walls.first.start;
+    final newWalls = <Wall>[];
+
+    for (int i = 0; i < walls.length; i++) {
+      final w = walls[i];
+      final targetLenCm = (wallLengths[w.id] ?? (w.lengthInMeters * 1000.0)) / 10.0;
+      final curVec = w.end - w.start;
+      final curLen = curVec.length;
+      final dir = curLen > 0.01 ? curVec / curLen : const Vec2(1, 0);
+
+      final endPt = curPt + dir * targetLenCm;
+      final updatedWall = w.clone()
+        ..start = curPt
+        ..end = endPt;
+      newWalls.add(updatedWall);
+      curPt = endPt;
+    }
+
+    final wasClosed = (walls.last.end - walls.first.start).length < 35.0;
+    if (wasClosed && newWalls.length >= 3) {
+      newWalls.last.end = newWalls.first.start;
+    }
+
+    docStore.execute(
+      CompositeCommand(
+        [
+          DeleteWallsCommand(walls.map((w) => w.id).toSet()),
+          for (final nw in newWalls) AddWallCommand(nw),
+        ],
+        description: 'Построить чертёж по размерам свободной планировки',
+      ),
+    );
+    docStore.document.rebuildAutoZones();
+    docStore.mutateAndBump(persistNow: true);
+    uiStore.cancelFreeformMode();
+  }
+
   void clearProject() {
     docStore.execute(ClearProjectCommand());
     selectionStore.clearAll();

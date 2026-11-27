@@ -319,8 +319,7 @@ class _ConstructionFlyoutState extends State<ConstructionFlyout> {
                 Expanded(
                   child: InkWell(
                     onTap: () {
-                      ui.setSelectedTool(EditorTool.drawWall);
-                      ui.setActiveDockFlyout(ActiveDockFlyout.none);
+                      ui.startFreeformSketch();
                     },
                     borderRadius: BorderRadius.circular(8),
                     child: Container(
@@ -329,7 +328,7 @@ class _ConstructionFlyoutState extends State<ConstructionFlyout> {
                         vertical: 8,
                       ),
                       decoration: BoxDecoration(
-                        color: ui.selectedTool == EditorTool.drawWall
+                        color: (ui.selectedTool == EditorTool.drawWall || ui.isFreeformSketchMode)
                             ? const Color(0xFFF59E0B)
                             : const Color(0xFFF59E0B).withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(8),
@@ -343,7 +342,7 @@ class _ConstructionFlyoutState extends State<ConstructionFlyout> {
                           Icon(
                             Icons.edit_road,
                             size: 16,
-                            color: ui.selectedTool == EditorTool.drawWall
+                            color: (ui.selectedTool == EditorTool.drawWall || ui.isFreeformSketchMode)
                                 ? Colors.white
                                 : const Color(0xFFF59E0B),
                           ),
@@ -353,7 +352,7 @@ class _ConstructionFlyoutState extends State<ConstructionFlyout> {
                             style: TextStyle(
                               fontWeight: FontWeight.bold,
                               fontSize: 11,
-                              color: ui.selectedTool == EditorTool.drawWall
+                              color: (ui.selectedTool == EditorTool.drawWall || ui.isFreeformSketchMode)
                                   ? Colors.white
                                   : const Color(0xFFF59E0B),
                             ),

@@ -12,7 +12,7 @@ class BottomStatusBar extends StatelessWidget {
   });
 
   String _toolLabel(EditorTool tool) => switch (tool) {
-        EditorTool.overview => 'Выделение',
+        EditorTool.overview => 'Выделить',
         EditorTool.drawWall => 'Стена',
         EditorTool.drawRoomBox => 'Коробка (в свету)',
         EditorTool.drawDimension => 'Размер',

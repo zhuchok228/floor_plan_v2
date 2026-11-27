@@ -68,6 +68,14 @@ class UiChromeStore extends ChangeNotifier {
   /// Quick toggle: false = daytime (sunTimeHours → 14.0), true = night (→ 22.0)
   bool is3DNightMode = false;
 
+  bool isDraggingEntity = false;
+  bool showPropertyInspector = true;
+
+  // ── Freeform Sketch & Dimensioning Mode ────────────────────────────────────
+  bool isFreeformSketchMode = false;
+  bool isFreeformDimensioningMode = false;
+  final Map<String, double> freeformWallLengths = {};
+
   WindowPreset? pendingWindowPreset;
   DoorPreset? pendingDoorPreset;
   bool isCustomDoorSelected = false;
@@ -406,6 +414,53 @@ class UiChromeStore extends ChangeNotifier {
 
   void toggle3DNightMode() {
     is3DNightMode = !is3DNightMode;
+    _version++;
+    notifyListeners();
+  }
+
+  void setIsDraggingEntity(bool v) {
+    if (isDraggingEntity == v) return;
+    isDraggingEntity = v;
+    _version++;
+    notifyListeners();
+  }
+
+  void setShowPropertyInspector(bool v) {
+    if (showPropertyInspector == v) return;
+    showPropertyInspector = v;
+    _version++;
+    notifyListeners();
+  }
+
+  void startFreeformSketch() {
+    isFreeformSketchMode = true;
+    isFreeformDimensioningMode = false;
+    freeformWallLengths.clear();
+    selectedTool = EditorTool.drawWall;
+    activeDockFlyout = ActiveDockFlyout.none;
+    _version++;
+    notifyListeners();
+  }
+
+  void proceedToFreeformDimensioning() {
+    isFreeformSketchMode = false;
+    isFreeformDimensioningMode = true;
+    freeformWallLengths.clear();
+    selectedTool = EditorTool.overview;
+    _version++;
+    notifyListeners();
+  }
+
+  void setFreeformWallLength(String wallId, double lengthMm) {
+    freeformWallLengths[wallId] = lengthMm;
+    _version++;
+    notifyListeners();
+  }
+
+  void cancelFreeformMode() {
+    isFreeformSketchMode = false;
+    isFreeformDimensioningMode = false;
+    freeformWallLengths.clear();
     _version++;
     notifyListeners();
   }

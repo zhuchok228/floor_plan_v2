@@ -205,7 +205,7 @@ class _BottomDockState extends State<BottomDock> {
                                     isDark,
                                     EditorTool.overview,
                                     Icons.near_me_outlined,
-                                    'Выделение',
+                                    'Выделить',
                                   ),
                                   _buildWallHoverToolBtn(
                                     ctrl,

@@ -84,12 +84,14 @@ class Cad2DCanvas extends StatefulWidget {
       onShowContextMenu;
   final void Function(double worldDistCm)? onCompleteUnderlayCalibration;
   final void Function(String message)? onShowMessage;
+  final void Function(Wall wall)? onOpenFreeformWallLengthDialog;
 
   const Cad2DCanvas({
     super.key,
     required this.controller,
     this.renderCache,
     this.onOpenQuickWallDimDialog,
+    this.onOpenFreeformWallLengthDialog,
     this.onOpenOpeningDialog,
     this.onOpenCreateDoorDialog,
     this.onOpenCreateWindowDialog,
@@ -759,45 +761,62 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
       case HitElectricalItem(:final item):
         final wasSelected = sel.selectedElectricalIds.contains(item.id);
         sel.selectSingle(SelectionEntityType.electrical, item.id);
+        ui.setShowPropertyInspector(true);
         if (wasSelected && !_isMobileTouch) {
           widget.onOpenElectricalDialog?.call(item);
         }
         break;
       case HitCustomDimension(:final dimension):
         sel.selectSingle(SelectionEntityType.dimension, dimension.id);
+        ui.setShowPropertyInspector(true);
         break;
       case HitEngineeringItem(:final item):
         sel.selectSingle(SelectionEntityType.engineering, item.id);
+        ui.setShowPropertyInspector(true);
         break;
       case HitOpening(:final opening, :final index):
         sel.selectSingle(SelectionEntityType.opening, opening.id);
+        ui.setShowPropertyInspector(true);
         if (!_isMobileTouch) {
           widget.onOpenOpeningDialog?.call(index);
         }
         break;
       case HitInteriorObject(:final object, :final index):
         sel.selectSingle(SelectionEntityType.interiorObject, object.id);
+        ui.setShowPropertyInspector(true);
         if (!_isMobileTouch) {
           widget.onOpenObjectDialog?.call(index);
         }
         break;
       case HitConstructiveElement(:final element):
         sel.selectSingle(SelectionEntityType.constructive, element.id);
+        ui.setShowPropertyInspector(true);
         if (!_isMobileTouch) {
           widget.onOpenConstructiveDialog?.call(element);
         }
         break;
       case HitWallDimensionBadge(:final wall, :final index):
+        if (ui.isFreeformDimensioningMode) {
+          widget.onOpenFreeformWallLengthDialog?.call(wall);
+          break;
+        }
         sel.selectSingle(SelectionEntityType.wall, wall.id, wallSide: 1);
+        ui.setShowPropertyInspector(true);
         if (!_isMobileTouch) {
           widget.onOpenQuickWallDimDialog?.call(index);
         }
         break;
       case HitWallBody(:final wall):
+        if (ui.isFreeformDimensioningMode) {
+          widget.onOpenFreeformWallLengthDialog?.call(wall);
+          break;
+        }
         sel.selectSingle(SelectionEntityType.wall, wall.id, wallSide: 1);
+        ui.setShowPropertyInspector(true);
         break;
       case HitHeatedFloorZone(:final zone):
         sel.selectSingle(SelectionEntityType.heatedFloor, zone.id);
+        ui.setShowPropertyInspector(true);
         break;
       case HitRoomZone(:final index):
         if (!_isMobileTouch) {
@@ -806,6 +825,7 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
         break;
       case HitEmptyCanvas():
         sel.clearAll(keepBoundaryZone: editingZone != null);
+        ui.setShowPropertyInspector(false);
         break;
     }
   }
@@ -831,19 +851,15 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
       case HitElectricalItem(:final item):
       case HitElectricalDistanceBadge(:final item):
         sel.selectSingle(SelectionEntityType.electrical, item.id);
-        widget.onOpenElectricalDialog?.call(item);
         break;
-      case HitLightDistanceBadge(:final item, :final wallInfo):
+      case HitLightDistanceBadge(:final item):
         sel.selectSingle(SelectionEntityType.electrical, item.id);
-        widget.onOpenQuickLightDistDialog?.call(item, wallInfo);
         break;
-      case HitOpening(:final opening, :final index):
+      case HitOpening(:final opening):
         sel.selectSingle(SelectionEntityType.opening, opening.id);
-        widget.onOpenOpeningDialog?.call(index);
         break;
-      case HitInteriorObject(:final object, :final index):
+      case HitInteriorObject(:final object):
         sel.selectSingle(SelectionEntityType.interiorObject, object.id);
-        widget.onOpenObjectDialog?.call(index);
         break;
       case HitRoomZone(:final index):
         widget.onOpenZoneDialog?.call(index);
@@ -1051,6 +1067,11 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
             _draggedElectricalItem = null;
             _draggedEngineeringItem = null;
             _draggedZone = null;
+            if (_hasDraggedDuringCurrentGesture) {
+              ui.setShowPropertyInspector(false);
+            }
+            ui.setIsDraggingEntity(false);
+
             _draggedCornerOriginal = null;
             _draggedCornerInitialOriginWorld = null;
             _draggedCornerHandles = [];
@@ -1082,6 +1103,11 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
             _pointerDownWorldPos = null;
             _draggedObject = null;
             _draggedOpening = null;
+            if (_hasDraggedDuringCurrentGesture) {
+              ui.setShowPropertyInspector(false);
+            }
+            ui.setIsDraggingEntity(false);
+
             _draggedCornerOriginal = null;
             _draggedCornerInitialOriginWorld = null;
             _draggedCornerHandles = [];
@@ -1100,7 +1126,6 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
           _activePointers = math.max(0, _activePointers - 1);
           if (_activePointers == 0) {
             _wasTwoFingerGesture = false;
-            _hasDraggedDuringCurrentGesture = false;
           }
           _isMiddleMousePanning = false;
           _lastMiddleMousePos = null;
@@ -1176,6 +1201,8 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
             if (_wasTwoFingerGesture || _hasDraggedDuringCurrentGesture) {
               _wasTwoFingerGesture = false;
               _hasDraggedDuringCurrentGesture = false;
+              ui.setIsDraggingEntity(false);
+              ui.setShowPropertyInspector(false);
               return;
             }
             _onTapCanvas(details.localPosition);
@@ -1237,7 +1264,12 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
               _draggedElectricalItem = null;
               _draggedEngineeringItem = null;
               _draggedZone = null;
-              _draggedCornerOriginal = null;
+              if (_hasDraggedDuringCurrentGesture) {
+              ui.setShowPropertyInspector(false);
+            }
+            ui.setIsDraggingEntity(false);
+
+            _draggedCornerOriginal = null;
               _draggedCornerInitialOriginWorld = null;
               _draggedCornerHandles = [];
               _pointerDownWorldPos = null;
@@ -1462,7 +1494,12 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
               _draggedElectricalItem = null;
               _draggedEngineeringItem = null;
               _draggedZone = null;
-              _draggedCornerOriginal = null;
+              if (_hasDraggedDuringCurrentGesture) {
+              ui.setShowPropertyInspector(false);
+            }
+            ui.setIsDraggingEntity(false);
+
+            _draggedCornerOriginal = null;
               _autoPan.stop();
               vp.setPreviewSegment(start: null, end: null);
               final nextScale = (_baseScale * details.scale).clamp(0.25, 4.0);
@@ -1475,6 +1512,8 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
 
             if ((details.localFocalPoint - _baseFocalPoint).distance > 4.0) {
               _hasDraggedDuringCurrentGesture = true;
+              ui.setIsDraggingEntity(true);
+              ui.setShowPropertyInspector(false);
             }
 
             final screenPos = details.localFocalPoint;
@@ -1705,7 +1744,12 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
               _draggedElectricalItem = null;
               _draggedEngineeringItem = null;
               _draggedZone = null;
-              _draggedCornerOriginal = null;
+              if (_hasDraggedDuringCurrentGesture) {
+              ui.setShowPropertyInspector(false);
+            }
+            ui.setIsDraggingEntity(false);
+
+            _draggedCornerOriginal = null;
               _draggedCornerInitialOriginWorld = null;
               _draggedCornerHandles = [];
               _activeCornerMergeKey = null;
@@ -1759,6 +1803,11 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
                 ui.pendingEngineeringPreset == null) {
               vp.clearPreviews();
             }
+
+            if (_hasDraggedDuringCurrentGesture) {
+              ui.setShowPropertyInspector(false);
+            }
+            ui.setIsDraggingEntity(false);
 
             _draggedCornerOriginal = null;
             _draggedCornerInitialOriginWorld = null;

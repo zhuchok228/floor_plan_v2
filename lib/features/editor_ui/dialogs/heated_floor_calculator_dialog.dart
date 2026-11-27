@@ -71,11 +71,9 @@ class _HeatedFloorCalculatorDialogState
 
   double _calcPipeLength(double netArea) {
     if (netArea <= 0.0) return 0.0;
-    if (_isElectric) {
-      return (netArea * 6.67 + _feedM);
-    }
     final stepM = _spacingMm / 1000.0;
-    return (netArea / stepM * 1.12 + _feedM);
+    // Snail spiral layout: room pipe length + 10% reserve for turns + feed lines to manifold
+    return (netArea / stepM * 1.10 + _feedM * 2.0);
   }
 
   int _calcLoops(double length) {
@@ -202,9 +200,48 @@ class _HeatedFloorCalculatorDialogState
                 const SizedBox(height: 14),
               ],
 
-              // Тип системы
+              // Схема укладки водяного пола
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEF4444).withValues(alpha: isDark ? 0.16 : 0.08),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFEF4444).withValues(alpha: 0.3)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.waves_rounded, color: Color(0xFFEF4444), size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Водяной тёплый пол (укладка «улиткой»)',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFFEF4444),
+                            ),
+                          ),
+                          Text(
+                            'Равномерный прогрев: чередование подачи и обратки',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: isDark ? Colors.white70 : const Color(0xFF64748B),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+
+              // Шаг укладки
               Text(
-                'Тип теплого пола:',
+                'Шаг укладки трубы:',
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.bold,
@@ -212,81 +249,49 @@ class _HeatedFloorCalculatorDialogState
                 ),
               ),
               const SizedBox(height: 6),
-              Row(
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
                 children: [
-                  Expanded(
-                    child: ChoiceChip(
-                      label: const Text('Водяной (PEX/PERT)'),
-                      selected: !_isElectric,
-                      onSelected: (v) => setState(() => _isElectric = !v),
+                  for (final step in [100.0, 150.0, 200.0])
+                    ChoiceChip(
+                      visualDensity: VisualDensity.compact,
+                      label: Text('${step.round()} мм'),
+                      selected: _spacingMm == step,
+                      onSelected: (v) {
+                        if (v) setState(() => _spacingMm = step);
+                      },
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: ChoiceChip(
-                      label: const Text('Электрический'),
-                      selected: _isElectric,
-                      onSelected: (v) => setState(() => _isElectric = v),
-                    ),
-                  ),
                 ],
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
 
-              // Шаг укладки (для водяного)
-              if (!_isElectric) ...[
-                Text(
-                  'Шаг укладки трубы:',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: isDark ? Colors.white70 : const Color(0xFF475569),
-                  ),
+              // Диаметр трубы
+              Text(
+                'Диаметр трубы:',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: isDark ? Colors.white70 : const Color(0xFF475569),
                 ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    for (final step in [100.0, 150.0, 200.0])
-                      Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: ChoiceChip(
-                          label: Text('${step.round()} мм'),
-                          selected: _spacingMm == step,
-                          onSelected: (v) {
-                            if (v) setState(() => _spacingMm = step);
-                          },
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-
-                // Диаметр трубы
-                Row(
-                  children: [
-                    Text(
-                      'Диаметр трубы:  ',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: isDark ? Colors.white70 : const Color(0xFF475569),
-                      ),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  for (final d in [16, 20])
+                    ChoiceChip(
+                      visualDensity: VisualDensity.compact,
+                      label: Text('Ø$d мм'),
+                      selected: _diameterMm == d,
+                      onSelected: (v) {
+                        if (v) setState(() => _diameterMm = d);
+                      },
                     ),
-                    for (final d in [16, 20])
-                      Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: ChoiceChip(
-                          label: Text('Ø$d мм'),
-                          selected: _diameterMm == d,
-                          onSelected: (v) {
-                            if (v) setState(() => _diameterMm = d);
-                          },
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-              ],
+                ],
+              ),
+              const SizedBox(height: 12),
 
               // Подводка к коллектору
               Row(

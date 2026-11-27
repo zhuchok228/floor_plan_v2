@@ -1376,7 +1376,38 @@ class Cad2DPainter extends CustomPainter {
         }
       }
 
-      if (layers.showDimensionsLayer) {
+      if (uiChromeStore.isFreeformDimensioningMode) {
+        final hasLength = uiChromeStore.freeformWallLengths.containsKey(wall.id);
+        final labelText = hasLength
+            ? '${uiChromeStore.freeformWallLengths[wall.id]!.round()} мм'
+            : '? мм';
+        final mid = (wall.start + wall.end) * 0.5;
+        final tp = textCache.getOrLayout(
+          text: labelText,
+          fontSize: 11.5 / CadTextPainterCache.quantizeScale(canvasScale),
+          colorArgb: 0xFFFFFFFF,
+          fontWeight: FontWeight.bold,
+        );
+        final bgPaint = Paint()
+          ..color = hasLength ? const Color(0xFF10B981) : const Color(0xFFF59E0B);
+        final badgeRect = Rect.fromCenter(
+          center: Offset(mid.x, mid.y),
+          width: tp.width + 14.0 / canvasScale,
+          height: tp.height + 8.0 / canvasScale,
+        );
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(badgeRect, Radius.circular(6.0 / canvasScale)),
+          bgPaint,
+        );
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(badgeRect, Radius.circular(6.0 / canvasScale)),
+          Paint()
+            ..color = Colors.white
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.2 / canvasScale,
+        );
+        tp.paint(canvas, Offset(mid.x - tp.width * 0.5, mid.y - tp.height * 0.5));
+      } else if (layers.showDimensionsLayer) {
         DimensionPainter.paintWallDimensionBadge(
           canvas,
           wall,

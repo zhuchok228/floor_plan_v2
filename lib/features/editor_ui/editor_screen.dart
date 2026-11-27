@@ -739,6 +739,8 @@ class _FloorPlanEditorState extends State<FloorPlanEditor>
                     child: !is3DMode
                         ? Cad2DCanvas(
                             controller: _controller,
+                            onOpenFreeformWallLengthDialog:
+                                _openFreeformWallLengthDialog,
                             onOpenQuickWallDimDialog: (idx) =>
                                 showQuickWallDimensionDialog(
                               context,
@@ -869,6 +871,8 @@ class _FloorPlanEditorState extends State<FloorPlanEditor>
                     ),
 
                   MetricsPanel(controller: _controller),
+
+                  _buildFreeformModeBanner(context, isDark),
 
                   OnboardingStarterCard(controller: _controller),
 
@@ -1317,6 +1321,211 @@ class _FloorPlanEditorState extends State<FloorPlanEditor>
               );
             },
           ),
+        );
+      },
+    );
+  }
+
+  Widget _buildFreeformModeBanner(BuildContext context, bool isDark) {
+    final ui = _controller.uiStore;
+    final doc = _controller.docStore.document;
+    if (!ui.isFreeformSketchMode && !ui.isFreeformDimensioningMode) {
+      return const SizedBox.shrink();
+    }
+
+    final isStep1 = ui.isFreeformSketchMode;
+    final totalWalls = doc.walls.length;
+    final filledLengths = ui.freeformWallLengths.length;
+
+    return Align(
+      alignment: Alignment.topCenter,
+      child: SafeArea(
+        child: Container(
+          margin: const EdgeInsets.only(top: 52, left: 16, right: 16),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF1E293B) : Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: isStep1
+                  ? const Color(0xFFF59E0B)
+                  : const Color(0xFF10B981),
+              width: 1.5,
+            ),
+            boxShadow: const [
+              BoxShadow(
+                color: Colors.black26,
+                blurRadius: 16,
+                offset: Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                isStep1
+                    ? Icons.gesture_rounded
+                    : Icons.square_foot_rounded,
+                color: isStep1
+                    ? const Color(0xFFF59E0B)
+                    : const Color(0xFF10B981),
+                size: 20,
+              ),
+              const SizedBox(width: 10),
+              Flexible(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      isStep1
+                          ? 'Свободная планировка (Шаг 1: Набросок)'
+                          : 'Свободная планировка (Шаг 2: Размеры)',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12.5,
+                        color:
+                            isDark ? Colors.white : const Color(0xFF0F172A),
+                      ),
+                    ),
+                    Text(
+                      isStep1
+                          ? 'Нарисуйте контур от руки, затем нажмите «Образмерить»'
+                          : 'Нажмите на стену с «? мм» (заполнено: $filledLengths из $totalWalls)',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: isDark
+                            ? Colors.white70
+                            : const Color(0xFF64748B),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              if (isStep1)
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFFF59E0B),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 6),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  icon: const Icon(Icons.check, size: 16),
+                  label: const Text('Образмерить',
+                      style: TextStyle(fontSize: 12)),
+                  onPressed: () {
+                    if (doc.walls.isEmpty) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                            content:
+                                Text('Сначала нарисуйте хотя бы одну стену')),
+                      );
+                      return;
+                    }
+                    ui.proceedToFreeformDimensioning();
+                  },
+                )
+              else
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF10B981),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 6),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  icon: const Icon(Icons.architecture, size: 16),
+                  label: const Text('Построить чертёж',
+                      style: TextStyle(fontSize: 12)),
+                  onPressed: () {
+                    _controller.applyFreeformDimensions();
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                          content: Text(
+                              'Точный чертёж построен по вашим размерам!')),
+                    );
+                  },
+                ),
+              const SizedBox(width: 6),
+              IconButton(
+                icon: const Icon(Icons.close, size: 18),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(),
+                onPressed: () => ui.cancelFreeformMode(),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openFreeformWallLengthDialog(Wall wall) async {
+    final ui = _controller.uiStore;
+    final currentMm = ui.freeformWallLengths[wall.id] ??
+        (wall.lengthInMeters * 1000.0).roundToDouble();
+    final ctrl = TextEditingController(text: currentMm.round().toString());
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        final isDark = ui.isDarkTheme;
+        return AlertDialog(
+          backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+          title: const Text('Точная длина стены (мм)',
+              style: TextStyle(fontSize: 16)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Введите фактический размер со стройки / лазерной рулетки:',
+                style: TextStyle(
+                  fontSize: 12,
+                  color:
+                      isDark ? Colors.white70 : const Color(0xFF64748B),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: ctrl,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: 'Длина (мм)',
+                  suffixText: 'мм',
+                  border: OutlineInputBorder(),
+                ),
+                onSubmitted: (val) {
+                  final v =
+                      double.tryParse(val.replaceAll(',', '.').trim());
+                  if (v != null && v > 50.0) {
+                    ui.setFreeformWallLength(wall.id, v);
+                    Navigator.of(ctx).pop();
+                  }
+                },
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Отмена'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final v =
+                    double.tryParse(ctrl.text.replaceAll(',', '.').trim());
+                if (v != null && v > 50.0) {
+                  ui.setFreeformWallLength(wall.id, v);
+                  Navigator.of(ctx).pop();
+                }
+              },
+              child: const Text('Сохранить'),
+            ),
+          ],
         );
       },
     );
