@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../app/app_controller.dart';
 
-class MetricsPanel extends StatelessWidget {
+class MetricsPanel extends StatefulWidget {
   final AppController controller;
 
   const MetricsPanel({
@@ -11,14 +11,22 @@ class MetricsPanel extends StatelessWidget {
   });
 
   @override
+  State<MetricsPanel> createState() => _MetricsPanelState();
+}
+
+class _MetricsPanelState extends State<MetricsPanel> {
+  bool? _expanded;
+
+  @override
   Widget build(BuildContext context) {
+    final controller = widget.controller;
     return ListenableBuilder(
       listenable: Listenable.merge([
         controller.docStore,
         controller.assetCatalog,
         controller.uiStore,
       ]),
-      builder: (_, _) {
+      builder: (context, _) {
         final isDark = controller.uiStore.isDarkTheme;
         final is3DMode = controller.uiStore.is3DMode;
         final doc = controller.docStore.document;
@@ -34,12 +42,55 @@ class MetricsPanel extends StatelessWidget {
             .computeEstimate(textureLabels: labels)
             .netWallFinishAreaSqM;
 
+        final isMobile = MediaQuery.of(context).size.width < 720;
+        final isCollapsed = !(_expanded ?? !isMobile);
+
+        // On mobile or when collapsed, render compact floating pill
+        if (isCollapsed) {
+          return Align(
+            alignment: Alignment.topLeft,
+            child: SafeArea(
+              child: GestureDetector(
+                onTap: () => setState(() => _expanded = true),
+                child: Container(
+                  margin: const EdgeInsets.only(left: 10, top: 10),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: (isDark ? const Color(0xFF242428) : Colors.white)
+                        .withValues(alpha: 0.94),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: isDark ? const Color(0xFF38383E) : const Color(0xFFCBD5E1),
+                    ),
+                    boxShadow: const [
+                      BoxShadow(color: Colors.black26, blurRadius: 8, offset: Offset(0, 2)),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.analytics_outlined, color: Color(0xFF0D99FF), size: 16),
+                      const SizedBox(width: 6),
+                      Text(
+                        '${totalZonesAreaSqM.toStringAsFixed(1)} м²',
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Color(0xFF34D399)),
+                      ),
+                      const SizedBox(width: 6),
+                      Icon(Icons.keyboard_arrow_down, size: 16, color: isDark ? Colors.white70 : Colors.black54),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
+
         return Align(
           alignment: Alignment.topLeft,
           child: SafeArea(
             child: Container(
-              width: 215,
-              margin: const EdgeInsets.only(left: 14, top: 10),
+              width: 220,
+              margin: const EdgeInsets.only(left: 10, top: 10),
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
                 color: isDark
@@ -83,6 +134,10 @@ class MetricsPanel extends StatelessWidget {
                                 isDark ? Colors.white : const Color(0xFF0F172A),
                           ),
                         ),
+                      ),
+                      InkWell(
+                        onTap: () => setState(() => _expanded = false),
+                        child: const Icon(Icons.close, size: 18, color: Colors.grey),
                       ),
                     ],
                   ),

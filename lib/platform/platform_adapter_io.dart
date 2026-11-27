@@ -6,6 +6,7 @@ import 'dart:ui' show Rect;
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -291,6 +292,21 @@ class PlatformAdapterImpl {
   static Future<Uint8List?> pickImageBytes() async {
     if (imagePickerOverrideForTest != null) {
       return imagePickerOverrideForTest!();
+    }
+    // On iOS and Android, prefer native gallery image picker
+    if (Platform.isIOS || Platform.isAndroid) {
+      try {
+        final picker = ImagePicker();
+        final picked = await picker.pickImage(
+          source: ImageSource.gallery,
+          maxWidth: 4096,
+          maxHeight: 4096,
+          imageQuality: 95,
+        );
+        if (picked != null) {
+          return await picked.readAsBytes();
+        }
+      } catch (_) {}
     }
     try {
       final file = await openFile(

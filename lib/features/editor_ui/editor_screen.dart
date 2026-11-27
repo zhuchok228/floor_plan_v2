@@ -1049,10 +1049,25 @@ class _FloorPlanEditorState extends State<FloorPlanEditor>
                       ),
                     ),
 
-                  TopToolbar(
-                    controller: _controller,
-                    onOpenTileStudio: () => _openTileLayoutStudio(),
-                    onOpenCommandPalette: _openCommandPalette,
+                  ListenableBuilder(
+                    listenable: _controller.viewportStore,
+                    builder: (context, _) {
+                      final isDrawing =
+                          _controller.viewportStore.previewStart != null;
+                      final isMobile = constraints.maxWidth < 720;
+                      return AnimatedOpacity(
+                        opacity: (isDrawing && isMobile) ? 0.0 : 1.0,
+                        duration: const Duration(milliseconds: 180),
+                        child: IgnorePointer(
+                          ignoring: isDrawing && isMobile,
+                          child: TopToolbar(
+                            controller: _controller,
+                            onOpenTileStudio: () => _openTileLayoutStudio(),
+                            onOpenCommandPalette: _openCommandPalette,
+                          ),
+                        ),
+                      );
+                    },
                   ),
 
                   ListenableBuilder(
@@ -1131,38 +1146,39 @@ class _FloorPlanEditorState extends State<FloorPlanEditor>
 
                   MultiSelectBar(controller: _controller),
 
-                  // Shortcuts FAB must remain the FIRST FloatingActionButton in Stack order
-                  Align(
-                    alignment: Alignment.bottomRight,
-                    child: SafeArea(
-                      child: Padding(
-                        padding: const EdgeInsets.only(right: 14, bottom: 80),
-                        child: FloatingActionButton.extended(
-                          heroTag: 'shortcuts_btn',
-                          backgroundColor:
-                              isDark ? const Color(0xFF1E293B) : Colors.white,
-                          foregroundColor: isDark
-                              ? Colors.white
-                              : const Color(0xFF0F172A),
-                          onPressed: () => showKeyboardShortcutsModal(
-                            context,
-                            isDarkTheme: isDark,
-                          ),
-                          icon: const Icon(
-                            Icons.keyboard_alt_outlined,
-                            size: 20,
-                          ),
-                          label: const Text(
-                            'Клавиши',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12.5,
+                  // Shortcuts FAB: only display on wide screens (desktop/web) with physical keyboards
+                  if (constraints.maxWidth >= 720)
+                    Align(
+                      alignment: Alignment.bottomRight,
+                      child: SafeArea(
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 14, bottom: 80),
+                          child: FloatingActionButton.extended(
+                            heroTag: 'shortcuts_btn',
+                            backgroundColor:
+                                isDark ? const Color(0xFF1E293B) : Colors.white,
+                            foregroundColor: isDark
+                                ? Colors.white
+                                : const Color(0xFF0F172A),
+                            onPressed: () => showKeyboardShortcutsModal(
+                              context,
+                              isDarkTheme: isDark,
+                            ),
+                            icon: const Icon(
+                              Icons.keyboard_alt_outlined,
+                              size: 20,
+                            ),
+                            label: const Text(
+                              'Клавиши',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 12.5,
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
-                  ),
 
                   Align(
                     alignment: Alignment.centerRight,
@@ -1263,9 +1279,24 @@ class _FloorPlanEditorState extends State<FloorPlanEditor>
                       ),
                     ),
 
-                  BottomDock(
-                    controller: _controller,
-                    onCapturePng2x: _capture3DPng2x,
+                  ListenableBuilder(
+                    listenable: _controller.viewportStore,
+                    builder: (context, _) {
+                      final isDrawing =
+                          _controller.viewportStore.previewStart != null;
+                      final isMobile = constraints.maxWidth < 720;
+                      return AnimatedOpacity(
+                        opacity: (isDrawing && isMobile) ? 0.0 : 1.0,
+                        duration: const Duration(milliseconds: 180),
+                        child: IgnorePointer(
+                          ignoring: isDrawing && isMobile,
+                          child: BottomDock(
+                            controller: _controller,
+                            onCapturePng2x: _capture3DPng2x,
+                          ),
+                        ),
+                      );
+                    },
                   ),
 
                   Align(

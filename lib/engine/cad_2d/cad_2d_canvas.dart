@@ -298,11 +298,9 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
               ((w.start - newEndVec).length < 8.0 ||
                   (w.end - newEndVec).length < 8.0),
         );
+        vp.setPreviewSegment(start: null, end: null);
         if (closedLoop) {
-          vp.setPreviewSegment(start: null, end: null);
           ui.setSelectedTool(EditorTool.overview);
-        } else {
-          vp.setPreviewSegment(start: end, end: end);
         }
       }
     } else if (ui.selectedTool == EditorTool.drawDimension) {
@@ -675,8 +673,11 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
         widget.onOpenQuickLightDistDialog?.call(item, wallInfo);
         break;
       case HitElectricalItem(:final item):
+        final wasSelected = sel.selectedElectricalIds.contains(item.id);
         sel.selectSingle(SelectionEntityType.electrical, item.id);
-        widget.onOpenElectricalDialog?.call(item);
+        if (wasSelected) {
+          widget.onOpenElectricalDialog?.call(item);
+        }
         break;
       case HitCustomDimension(:final dimension):
         sel.selectSingle(SelectionEntityType.dimension, dimension.id);

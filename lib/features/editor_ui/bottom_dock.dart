@@ -561,11 +561,12 @@ class _BottomDockState extends State<BottomDock> {
                           ),
                         ),
                       ),
-                          BottomStatusBar(controller: ctrl),
-                        ],
-                      ),
+                      if (MediaQuery.of(context).size.width >= 720)
+                        BottomStatusBar(controller: ctrl),
                     ],
                   ),
+                ],
+              ),
           ),
         );
       },

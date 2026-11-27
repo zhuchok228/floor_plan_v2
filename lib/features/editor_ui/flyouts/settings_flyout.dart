@@ -112,6 +112,50 @@ class SettingsFlyout extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: cardBg,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: cardBorder),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        isDark ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
+                        size: 18,
+                        color: isDark ? Colors.amberAccent : const Color(0xFF4F46E5),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Тема оформления',
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: labelColor),
+                      ),
+                    ],
+                  ),
+                  InkWell(
+                    onTap: () => controller.uiStore.toggleDarkTheme(),
+                    borderRadius: BorderRadius.circular(8),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0D99FF).withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: const Color(0xFF0D99FF).withValues(alpha: 0.4)),
+                      ),
+                      child: Text(
+                        isDark ? 'Тёмная' : 'Светлая',
+                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF0D99FF)),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
                 color: cardBg,

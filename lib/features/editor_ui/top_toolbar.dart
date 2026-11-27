@@ -112,11 +112,17 @@ class TopToolbar extends StatelessWidget {
         final layers = controller.docStore.document.layerSettings;
         final history = controller.docStore.history;
 
+        final isMobile = MediaQuery.of(context).size.width < 720;
+
         return Align(
           alignment: Alignment.topCenter,
           child: SafeArea(
             child: Container(
-              margin: const EdgeInsets.only(left: 240, right: 14, top: 10),
+              margin: EdgeInsets.only(
+                left: isMobile ? 10 : 240,
+                right: isMobile ? 10 : 14,
+                top: isMobile ? 6 : 10,
+              ),
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
               decoration: BoxDecoration(
                 color: isDark
@@ -237,73 +243,169 @@ class TopToolbar extends StatelessWidget {
                       ),
                     ),
                     _divider(isDark),
-                    IconButton(
-                      tooltip: 'Сохранить проект в файл (.json)',
-                      icon: Icon(
-                        Icons.save_outlined,
-                        color: isDark
-                            ? Colors.cyanAccent
-                            : const Color(0xFF0284C7),
-                        size: 19,
+                    if (isMobile)
+                      PopupMenuButton<String>(
+                        tooltip: 'Проект (сохранить, открыть, экспорт)',
+                        icon: Icon(
+                          Icons.save_outlined,
+                          color: isDark ? Colors.cyanAccent : const Color(0xFF0284C7),
+                          size: 19,
+                        ),
+                        onSelected: (val) {
+                          switch (val) {
+                            case 'save_json':
+                              _exportJson(context);
+                              break;
+                            case 'open_json':
+                              _importJson(context);
+                              break;
+                            case 'export_pdf':
+                              _exportPdf(context);
+                              break;
+                            case 'export_dxf':
+                              _exportDxf(context);
+                              break;
+                            case 'export_svg':
+                              _exportSvg(context);
+                              break;
+                            case 'export_html':
+                              _exportHtmlViewer(context);
+                              break;
+                          }
+                        },
+                        itemBuilder: (ctx) => [
+                          const PopupMenuItem(
+                            value: 'save_json',
+                            child: Row(
+                              children: [
+                                Icon(Icons.save_outlined, size: 18, color: Color(0xFF0284C7)),
+                                SizedBox(width: 10),
+                                Text('Сохранить проект (.json)'),
+                              ],
+                            ),
+                          ),
+                          const PopupMenuItem(
+                            value: 'open_json',
+                            child: Row(
+                              children: [
+                                Icon(Icons.folder_open_outlined, size: 18, color: Color(0xFFD97706)),
+                                SizedBox(width: 10),
+                                Text('Импортировать из файла'),
+                              ],
+                            ),
+                          ),
+                          const PopupMenuDivider(),
+                          const PopupMenuItem(
+                            value: 'export_pdf',
+                            child: Row(
+                              children: [
+                                Icon(Icons.picture_as_pdf_outlined, size: 18, color: Color(0xFF2563EB)),
+                                SizedBox(width: 10),
+                                Text('Экспорт в PDF альбом (ГОСТ)'),
+                              ],
+                            ),
+                          ),
+                          const PopupMenuItem(
+                            value: 'export_dxf',
+                            child: Row(
+                              children: [
+                                Icon(Icons.architecture_outlined, size: 18, color: Color(0xFF15803D)),
+                                SizedBox(width: 10),
+                                Text('Экспорт в AutoCAD (.dxf)'),
+                              ],
+                            ),
+                          ),
+                          const PopupMenuItem(
+                            value: 'export_svg',
+                            child: Row(
+                              children: [
+                                Icon(Icons.polyline_outlined, size: 18, color: Color(0xFF7C3AED)),
+                                SizedBox(width: 10),
+                                Text('Экспорт в векторный SVG'),
+                              ],
+                            ),
+                          ),
+                          const PopupMenuItem(
+                            value: 'export_html',
+                            child: Row(
+                              children: [
+                                Icon(Icons.public_rounded, size: 18, color: Color(0xFF0D9488)),
+                                SizedBox(width: 10),
+                                Text('Интерактивный HTML 2D/3D'),
+                              ],
+                            ),
+                          ),
+                        ],
+                      )
+                    else ...[
+                      IconButton(
+                        tooltip: 'Сохранить проект в файл (.json)',
+                        icon: Icon(
+                          Icons.save_outlined,
+                          color: isDark
+                              ? Colors.cyanAccent
+                              : const Color(0xFF0284C7),
+                          size: 19,
+                        ),
+                        onPressed: () => _exportJson(context),
                       ),
-                      onPressed: () => _exportJson(context),
-                    ),
-                    IconButton(
-                      tooltip: 'Загрузить проект из файла (.json)',
-                      icon: Icon(
-                        Icons.folder_open_outlined,
-                        color: isDark
-                            ? Colors.amberAccent
-                            : const Color(0xFFD97706),
-                        size: 19,
+                      IconButton(
+                        tooltip: 'Загрузить проект из файла (.json)',
+                        icon: Icon(
+                          Icons.folder_open_outlined,
+                          color: isDark
+                              ? Colors.amberAccent
+                              : const Color(0xFFD97706),
+                          size: 19,
+                        ),
+                        onPressed: () => _importJson(context),
                       ),
-                      onPressed: () => _importJson(context),
-                    ),
-                    IconButton(
-                      tooltip: 'Экспорт проекта в векторный PDF',
-                      icon: Icon(
-                        Icons.picture_as_pdf_outlined,
-                        color: isDark
-                            ? Colors.lightBlueAccent
-                            : const Color(0xFF2563EB),
-                        size: 19,
+                      IconButton(
+                        tooltip: 'Экспорт проекта в векторный PDF',
+                        icon: Icon(
+                          Icons.picture_as_pdf_outlined,
+                          color: isDark
+                              ? Colors.lightBlueAccent
+                              : const Color(0xFF2563EB),
+                          size: 19,
+                        ),
+                        onPressed: () => _exportPdf(context),
                       ),
-                      onPressed: () => _exportPdf(context),
-                    ),
-                    IconButton(
-                      tooltip: 'Экспорт в AutoCAD DXF (.dxf)',
-                      icon: Icon(
-                        Icons.architecture_outlined,
-                        color: isDark
-                            ? Colors.greenAccent
-                            : const Color(0xFF15803D),
-                        size: 19,
+                      IconButton(
+                        tooltip: 'Экспорт в AutoCAD DXF (.dxf)',
+                        icon: Icon(
+                          Icons.architecture_outlined,
+                          color: isDark
+                              ? Colors.greenAccent
+                              : const Color(0xFF15803D),
+                          size: 19,
+                        ),
+                        onPressed: () => _exportDxf(context),
                       ),
-                      onPressed: () => _exportDxf(context),
-                    ),
-                    IconButton(
-                      tooltip: 'Экспорт в векторный SVG (.svg)',
-                      icon: Icon(
-                        Icons.polyline_outlined,
-                        color: isDark
-                            ? Colors.purpleAccent
-                            : const Color(0xFF7C3AED),
-                        size: 19,
+                      IconButton(
+                        tooltip: 'Экспорт в векторный SVG (.svg)',
+                        icon: Icon(
+                          Icons.polyline_outlined,
+                          color: isDark
+                              ? Colors.purpleAccent
+                              : const Color(0xFF7C3AED),
+                          size: 19,
+                        ),
+                        onPressed: () => _exportSvg(context),
                       ),
-                      onPressed: () => _exportSvg(context),
-                    ),
-                    IconButton(
-                      key: const ValueKey('export_html_viewer_btn'),
-                      tooltip: 'Интерактивный HTML 2D/3D просмотрщик',
-                      icon: Icon(
-                        Icons.public_rounded,
-                        color: isDark
-                            ? Colors.tealAccent
-                            : const Color(0xFF0D9488),
-                        size: 19,
+                      IconButton(
+                        key: const ValueKey('export_html_viewer_btn'),
+                        tooltip: 'Интерактивный HTML 2D/3D просмотрщик',
+                        icon: Icon(
+                          Icons.public_rounded,
+                          color: isDark
+                              ? Colors.tealAccent
+                              : const Color(0xFF0D9488),
+                          size: 19,
+                        ),
+                        onPressed: () => _exportHtmlViewer(context),
                       ),
-                      onPressed: () => _exportHtmlViewer(context),
-                    ),
+                    ],
                     if (!is3DMode) ...[
                       IconButton(
                         tooltip: 'Умная раскладка плитки и калькулятор',
@@ -373,22 +475,23 @@ class TopToolbar extends StatelessWidget {
                         ),
                         onPressed: () => controller.toggleGrid(),
                       ),
-                    IconButton(
-                      tooltip: isDark
-                          ? 'Переключить на светлую тему'
-                          : 'Переключить на темную тему (Figma)',
-                      icon: Icon(
-                        isDark
-                            ? Icons.light_mode_outlined
-                            : Icons.dark_mode_outlined,
-                        color: isDark
-                            ? Colors.amberAccent
-                            : const Color(0xFF4F46E5),
-                        size: 19,
+                    if (!isMobile)
+                      IconButton(
+                        tooltip: isDark
+                            ? 'Переключить на светлую тему'
+                            : 'Переключить на темную тему (Figma)',
+                        icon: Icon(
+                          isDark
+                              ? Icons.light_mode_outlined
+                              : Icons.dark_mode_outlined,
+                          color: isDark
+                              ? Colors.amberAccent
+                              : const Color(0xFF4F46E5),
+                          size: 19,
+                        ),
+                        onPressed: () =>
+                            controller.uiStore.toggleDarkTheme(isDarkThemeNotifier),
                       ),
-                      onPressed: () =>
-                          controller.uiStore.toggleDarkTheme(isDarkThemeNotifier),
-                    ),
                     if (!is3DMode) ...[
                       IconButton(
                         tooltip: controller.uiStore.showClearanceRadar

@@ -66,9 +66,9 @@ class UnderlayFlyout extends StatelessWidget {
                     );
                   }
                 },
-                icon: const Icon(Icons.upload_file_outlined, size: 17),
+                icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
                 label: Text(
-                  underlay == null ? 'Загрузить фото/БТИ (PNG/JPG)' : 'Заменить изображение',
+                  underlay == null ? 'Выбрать из Фото / Галереи / Файлов' : 'Заменить фото / план',
                 ),
               ),
             ),
