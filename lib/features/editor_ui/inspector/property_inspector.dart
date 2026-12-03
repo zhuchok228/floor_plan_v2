@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../../app/app_controller.dart';
@@ -15,6 +17,7 @@ import '../../../domain/models/constructive_element.dart';
 import '../../../domain/models/editor_enums.dart';
 import '../../../domain/models/interior_object.dart';
 import '../../../services/assets/catalog_metadata.dart';
+import '../../engineering/engineering_calculator.dart';
 import '../dialogs/heated_floor_calculator_dialog.dart';
 import '../utils/cad_ui_helpers.dart';
 import '../widgets/inspector_dimension_field.dart';
@@ -90,11 +93,24 @@ class PropertyInspector extends StatelessWidget {
             isDark ? Colors.white60 : const Color(0xFF64748B);
         final Color divCol =
             isDark ? Colors.white24 : const Color(0xFFE2E8F0);
+        final mediaSize = MediaQuery.sizeOf(context);
+        final bool isCompact = mediaSize.width < 640.0;
+        final double panelWidth =
+            isCompact ? math.min(360.0, mediaSize.width - 20.0) : 280.0;
+        final EdgeInsets panelMargin = isCompact
+            ? EdgeInsets.zero
+            : const EdgeInsets.only(top: 10, right: 14);
+        final BoxConstraints? panelConstraints = isCompact
+            ? BoxConstraints(
+                maxHeight: math.max(240.0, mediaSize.height * 0.62),
+              )
+            : null;
 
         if (selectedConstructive != null) {
           return Container(
-            width: 280,
-            margin: const EdgeInsets.only(top: 10, right: 14),
+            width: panelWidth,
+            constraints: panelConstraints,
+            margin: panelMargin,
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
               color: panelBg,
@@ -108,8 +124,9 @@ class PropertyInspector extends StatelessWidget {
                 ),
               ],
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
@@ -198,6 +215,7 @@ class PropertyInspector extends StatelessWidget {
                 ),
               ],
             ),
+          ),
           );
         }
 
@@ -207,8 +225,9 @@ class PropertyInspector extends StatelessWidget {
               ? (selectedDimension.lengthInMeters * 1000.0).round().toString()
               : selectedDimension.lengthInMeters.toStringAsFixed(2);
           return Container(
-            width: 280,
-            margin: const EdgeInsets.only(top: 10, right: 14),
+            width: panelWidth,
+            constraints: panelConstraints,
+            margin: panelMargin,
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
               color: panelBg,
@@ -323,8 +342,9 @@ class PropertyInspector extends StatelessWidget {
         }
 
         return Container(
-          width: 280,
-          margin: const EdgeInsets.only(top: 10, right: 14),
+          width: panelWidth,
+          constraints: panelConstraints,
+          margin: panelMargin,
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             color: panelBg,
@@ -933,29 +953,53 @@ class PropertyInspector extends StatelessWidget {
                     ),
                   ),
                 ] else if (selectedHeatedFloor != null) ...[
-                  Text(
-                    'Чистая площадь укладки: ${selectedHeatedFloor.netAreaSqM.toStringAsFixed(2)} м²',
-                    style: TextStyle(color: textCol, fontSize: 12.5),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Шаг укладки: ${selectedHeatedFloor.pipeSpacingMm.round()} мм · Ø${selectedHeatedFloor.pipeDiameterMm.round()} мм',
-                    style: TextStyle(color: subTextCol, fontSize: 12),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Длина трубы: ~${selectedHeatedFloor.pipeLengthM.toStringAsFixed(1)} м (контуров: ${selectedHeatedFloor.loopCount})',
-                    style: const TextStyle(
-                      color: Color(0xFFF97316),
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Расчётная мощность: ${selectedHeatedFloor.totalWatts.round()} Вт',
-                    style: TextStyle(color: subTextCol, fontSize: 12),
-                  ),
+                  Builder(builder: (context) {
+                    final calc = EngineeringCalculator.calculateHeatedFloor(
+                        selectedHeatedFloor);
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        buildAdaptiveKvRow(
+                          label: 'Активная площадь:',
+                          value: '${calc.activeAreaSqM.toStringAsFixed(2)} м²',
+                          labelColor: subTextCol,
+                          valueColor: textCol,
+                        ),
+                        buildAdaptiveKvRow(
+                          label: 'Шаг и труба:',
+                          value:
+                              '${selectedHeatedFloor.pipeSpacingMm.round()} мм · Ø${selectedHeatedFloor.pipeDiameterMm}',
+                          labelColor: subTextCol,
+                          valueColor: textCol,
+                        ),
+                        buildAdaptiveKvRow(
+                          label: 'Длина трубы:',
+                          value:
+                              '${calc.totalPipeM.toStringAsFixed(1)} м (${calc.loops} × ${calc.loopLengthM.toStringAsFixed(0)} м)',
+                          labelColor: subTextCol,
+                          valueColor: const Color(0xFFF97316),
+                        ),
+                        buildAdaptiveKvRow(
+                          label: 'Потери давления:',
+                          value: '${calc.pressureDropKpa.toStringAsFixed(1)} кПа',
+                          labelColor: subTextCol,
+                          valueColor: calc.pressureDropKpa > 25.0
+                              ? Colors.redAccent
+                              : textCol,
+                        ),
+                        buildAdaptiveKvRow(
+                          label: 'Бухты (${selectedHeatedFloor.coilLengthM.round()} м):',
+                          value: calc.coilPlan.isEnough
+                              ? 'нужно ${calc.coilPlan.requiredCoilCount} шт. (ост. ${calc.coilPlan.totalLeftoverM.toStringAsFixed(0)} м)'
+                              : 'нужно ${calc.coilPlan.requiredCoilCount} шт. (не хв. ${calc.coilPlan.missingCoils})',
+                          labelColor: subTextCol,
+                          valueColor: calc.coilPlan.isEnough
+                              ? const Color(0xFF10B981)
+                              : Colors.amber,
+                        ),
+                      ],
+                    );
+                  }),
                   const SizedBox(height: 8),
                   SizedBox(
                     width: double.infinity,
@@ -975,7 +1019,7 @@ class PropertyInspector extends StatelessWidget {
                         );
                       },
                       icon: const Icon(Icons.calculate_outlined, size: 16),
-                      label: const Text('Калькулятор трубы'),
+                      label: const Text('Калькулятор трубы и бухт'),
                     ),
                   ),
                   const SizedBox(height: 8),

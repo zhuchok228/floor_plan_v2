@@ -338,131 +338,31 @@ class _TileLayoutStudioDialogState extends State<TileLayoutStudioDialog> {
     final ui.Image? activeTexImg =
         widget.assetCatalog?.getFullResIfLoaded(config.tileTextureId);
 
+    final screenSize = MediaQuery.sizeOf(context);
+    final isNarrow = screenSize.width < 720.0;
+
     return Dialog(
       backgroundColor: bgCol,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+      insetPadding: isNarrow
+          ? const EdgeInsets.symmetric(horizontal: 6, vertical: 10)
+          : const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
       child: Container(
-        width: MediaQuery.of(context).size.width * 0.94,
-        height: MediaQuery.of(context).size.height * 0.92,
+        width: screenSize.width * (isNarrow ? 0.98 : 0.94),
+        height: screenSize.height * (isNarrow ? 0.94 : 0.92),
         constraints: const BoxConstraints(maxWidth: 1400, maxHeight: 900),
-        child: Column(
-          children: [
-            // TOP HEADER
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-              decoration: BoxDecoration(
-                border: Border(bottom: BorderSide(color: borderCol)),
-              ),
-              child: Row(
+        child: Builder(builder: (context) {
+          final paramsPanel = Container(
+            decoration: isNarrow
+                ? null
+                : BoxDecoration(
+                    border: Border(right: BorderSide(color: borderCol)),
+                  ),
+            child: SingleChildScrollView(
+              padding: EdgeInsets.all(isNarrow ? 12 : 18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF0D9488).withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: const Icon(
-                      Icons.grid_view_rounded,
-                      color: Color(0xFF0D9488),
-                      size: 24,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Мастер умной раскладки плитки 2.0 и калькулятор',
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.bold,
-                            color: textCol,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          surfaceMode == TileSurfaceMode.floor
-                              ? 'Раскладка пола: точный клиппинг, угол поворота, Anti-Sliver и плинтус'
-                              : 'Развёртка стен: вычет проёмов, ниш, инсталляций, запил 45° и СВП',
-                          style: TextStyle(fontSize: 12, color: subTextCol),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: cardBg,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: borderCol),
-                    ),
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<RoomZone>(
-                        value: currentZone,
-                        dropdownColor: cardBg,
-                        icon: const Icon(
-                          Icons.arrow_drop_down,
-                          color: Color(0xFF0D9488),
-                        ),
-                        items: widget.allZones.map((z) {
-                          return DropdownMenuItem<RoomZone>(
-                            value: z,
-                            child: Row(
-                              children: [
-                                Icon(
-                                  Icons.meeting_room_outlined,
-                                  size: 16,
-                                  color: Color(z.colorArgb),
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  '${z.name} (${z.areaSqM.toStringAsFixed(1)} м²)',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.bold,
-                                    color: textCol,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        }).toList(),
-                        onChanged: (nz) {
-                          if (nz != null) _switchZone(nz);
-                        },
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  IconButton(
-                    icon: Icon(Icons.close_rounded, color: subTextCol),
-                    tooltip: 'Закрыть',
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                ],
-              ),
-            ),
-
-            // MAIN CONTENT BODY
-            Expanded(
-              child: Row(
-                children: [
-                  // LEFT SIDE: PARAMETERS & ESTIMATE (440 px)
-                  SizedBox(
-                    width: 440,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        border: Border(right: BorderSide(color: borderCol)),
-                      ),
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.all(18),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
                           Container(
                             margin: const EdgeInsets.only(bottom: 16),
                             child: SegmentedButton<TileSurfaceMode>(
@@ -1657,292 +1557,435 @@ class _TileLayoutStudioDialogState extends State<TileLayoutStudioDialog> {
                           ),
                           const SizedBox(height: 20),
                         ],
+              ),
+            ),
+          );
+
+          final bottomActionsBar = Container(
+            width: double.infinity,
+            padding: EdgeInsets.symmetric(
+              horizontal: isNarrow ? 10 : 16,
+              vertical: isNarrow ? 8 : 10,
+            ),
+            decoration: BoxDecoration(
+              border: Border(top: BorderSide(color: borderCol)),
+              color: cardBg,
+            ),
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                TextButton.icon(
+                  icon: const Icon(
+                    Icons.delete_outline_rounded,
+                    color: Colors.redAccent,
+                    size: 18,
+                  ),
+                  label: Text(
+                    surfaceMode == TileSurfaceMode.floor
+                        ? 'Сбросить плитку пола'
+                        : 'Сбросить плитку стен',
+                    style: const TextStyle(color: Colors.redAccent),
+                  ),
+                  onPressed: () {
+                    widget.onReset(
+                      currentZone,
+                      surfaceMode == TileSurfaceMode.roomWalls,
+                    );
+                    Navigator.pop(context);
+                  },
+                ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    OutlinedButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('Отмена'),
+                    ),
+                    if (surfaceMode == TileSurfaceMode.roomWalls) ...[
+                      if (widget.targetWall != null)
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFF0F766E),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
+                            ),
+                          ),
+                          icon: const Icon(
+                            Icons.crop_square_rounded,
+                            size: 16,
+                          ),
+                          label: const Text(
+                            'Применить к текущей стене',
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          onPressed: () {
+                            widget.onSave(
+                              currentZone,
+                              config,
+                              true,
+                              applyToAllWalls: false,
+                            );
+                            Navigator.pop(context);
+                          },
                         ),
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF0D9488),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 12,
+                          ),
+                        ),
+                        icon: const Icon(
+                          Icons.select_all_rounded,
+                          size: 16,
+                        ),
+                        label: const Text(
+                          'Применить ко всем стенам',
+                          style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        onPressed: () {
+                          widget.onSave(
+                            currentZone,
+                            config,
+                            true,
+                            applyToAllWalls: true,
+                          );
+                          Navigator.pop(context);
+                        },
+                      ),
+                    ] else
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF0D9488),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 12,
+                          ),
+                        ),
+                        icon: const Icon(
+                          Icons.check_circle_outline_rounded,
+                          size: 18,
+                        ),
+                        label: const Text(
+                          'Применить к полу',
+                          style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        onPressed: () {
+                          widget.onSave(
+                            currentZone,
+                            config,
+                            false,
+                            applyToAllWalls: false,
+                          );
+                          Navigator.pop(context);
+                        },
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          );
+
+          final canvasPane = Column(
+            children: [
+              Container(
+                padding: EdgeInsets.symmetric(
+                  horizontal: isNarrow ? 10 : 16,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  border: Border(bottom: BorderSide(color: borderCol)),
+                  color: cardBg.withValues(alpha: 0.5),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      surfaceMode == TileSurfaceMode.floor
+                          ? Icons.crop_square_rounded
+                          : Icons.view_carousel_outlined,
+                      size: 16,
+                      color: const Color(0xFF0D9488),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        surfaceMode == TileSurfaceMode.floor
+                            ? 'План пола: кликните в любую точку комнаты для привязки (0,0)'
+                            : 'Развёртка стен: показаны стены, проёмы и вычет из сметы',
+                        style: TextStyle(fontSize: 11.5, color: subTextCol),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                  ),
+                    if (_viewportScale != 1.0 || _viewportPan != Offset.zero)
+                      TextButton(
+                        onPressed: () => setState(() {
+                          _viewportScale = 1.0;
+                          _viewportPan = Offset.zero;
+                        }),
+                        child: const Text('Сброс'),
+                      ),
+                    OutlinedButton.icon(
+                      icon: const Icon(
+                        Icons.picture_as_pdf_outlined,
+                        size: 16,
+                      ),
+                      label: Text(
+                        isNarrow
+                            ? 'PDF'
+                            : (surfaceMode == TileSurfaceMode.floor
+                                ? 'PDF плана пола'
+                                : 'PDF развёртки стен'),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: isNarrow ? 8 : 12,
+                          vertical: 8,
+                        ),
+                        foregroundColor: const Color(0xFF0284C7),
+                        side: const BorderSide(color: Color(0xFF0284C7)),
+                      ),
+                      onPressed: () {
+                        widget.onExportPdf(
+                          currentZone,
+                          config,
+                          surfaceMode == TileSurfaceMode.roomWalls,
+                          elevation: currentElevation,
+                          report: report,
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final canvasSize = Size(
+                      constraints.maxWidth,
+                      constraints.maxHeight,
+                    );
+                    return Listener(
+                      onPointerSignal: (event) {
+                        if (event is PointerScrollEvent) {
+                          setState(() {
+                            final factor =
+                                event.scrollDelta.dy < 0 ? 1.12 : 0.89;
+                            _viewportScale =
+                                (_viewportScale * factor).clamp(0.5, 8.0);
+                          });
+                        }
+                      },
+                      child: GestureDetector(
+                        onTapUp: (details) {
+                          _handleCanvasTap(details.localPosition, canvasSize);
+                        },
+                        child: CustomPaint(
+                          size: canvasSize,
+                          painter: TileStudioInteractivePainter(
+                            polygon: activePolygon,
+                            holes: activeHoles,
+                            config: config,
+                            report: report,
+                            isDark: isDark,
+                            isWallMode: surfaceMode == TileSurfaceMode.roomWalls,
+                            wallSegments: wallSegments,
+                            wallOpenings: wallOpenings,
+                            obstacles: surfaceMode == TileSurfaceMode.roomWalls
+                                ? config.obstacles
+                                : const [],
+                            wallHeightCm: widget.wallHeightMeters * 100.0,
+                            tileTextureImage: activeTexImg,
+                            viewportScale: _viewportScale,
+                            viewportPan: _viewportPan,
+                            configEpoch: _configEpoch,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              if (!isNarrow) bottomActionsBar,
+            ],
+          );
 
-                  // RIGHT SIDE: INTERACTIVE CANVAS
-                  Expanded(
-                    child: Column(
+          final zoneDropdown = Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+            decoration: BoxDecoration(
+              color: cardBg,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: borderCol),
+            ),
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<RoomZone>(
+                isExpanded: isNarrow,
+                value: currentZone,
+                dropdownColor: cardBg,
+                icon: const Icon(
+                  Icons.arrow_drop_down,
+                  color: Color(0xFF0D9488),
+                ),
+                items: widget.allZones.map((z) {
+                  return DropdownMenuItem<RoomZone>(
+                    value: z,
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.meeting_room_outlined,
+                          size: 16,
+                          color: Color(z.colorArgb),
+                        ),
+                        const SizedBox(width: 8),
+                        if (isNarrow)
+                          Flexible(
+                            child: Text(
+                              '${z.name} (${z.areaSqM.toStringAsFixed(1)} м²)',
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.bold,
+                                color: textCol,
+                              ),
+                            ),
+                          )
+                        else
+                          Text(
+                            '${z.name} (${z.areaSqM.toStringAsFixed(1)} м²)',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                              color: textCol,
+                            ),
+                          ),
+                      ],
+                    ),
+                  );
+                }).toList(),
+                onChanged: (nz) {
+                  if (nz != null) _switchZone(nz);
+                },
+              ),
+            ),
+          );
+
+          return Column(
+            children: [
+              // TOP HEADER
+              Container(
+                padding: EdgeInsets.symmetric(
+                  horizontal: isNarrow ? 12 : 20,
+                  vertical: isNarrow ? 8 : 12,
+                ),
+                decoration: BoxDecoration(
+                  border: Border(bottom: BorderSide(color: borderCol)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
                       children: [
                         Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 8,
-                          ),
+                          width: isNarrow ? 34 : 40,
+                          height: isNarrow ? 34 : 40,
                           decoration: BoxDecoration(
-                            border: Border(bottom: BorderSide(color: borderCol)),
-                            color: cardBg.withValues(alpha: 0.5),
+                            color:
+                                const Color(0xFF0D9488).withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(8),
                           ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                surfaceMode == TileSurfaceMode.floor
-                                    ? Icons.crop_square_rounded
-                                    : Icons.view_carousel_outlined,
-                                size: 16,
-                                color: const Color(0xFF0D9488),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  surfaceMode == TileSurfaceMode.floor
-                                      ? 'План пола: кликните в любую точку комнаты для установки привязки (0,0)'
-                                      : 'Развёртка стен: показаны все стены по периметру, проёмы дверей и окон с вычетом из сметы',
-                                  style:
-                                      TextStyle(fontSize: 12, color: subTextCol),
-                                ),
-                              ),
-                              if (_viewportScale != 1.0 ||
-                                  _viewportPan != Offset.zero)
-                                TextButton(
-                                  onPressed: () => setState(() {
-                                    _viewportScale = 1.0;
-                                    _viewportPan = Offset.zero;
-                                  }),
-                                  child: const Text('Сброс вида'),
-                                ),
-                              OutlinedButton.icon(
-                                icon: const Icon(
-                                  Icons.picture_as_pdf_outlined,
-                                  size: 16,
-                                ),
-                                label: Text(
-                                  surfaceMode == TileSurfaceMode.floor
-                                      ? 'PDF плана пола'
-                                      : 'PDF развёртки стен',
-                                ),
-                                style: OutlinedButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 8,
-                                  ),
-                                  foregroundColor: const Color(0xFF0284C7),
-                                  side: const BorderSide(
-                                    color: Color(0xFF0284C7),
-                                  ),
-                                ),
-                                onPressed: () {
-                                  widget.onExportPdf(
-                                    currentZone,
-                                    config,
-                                    surfaceMode == TileSurfaceMode.roomWalls,
-                                    elevation: currentElevation,
-                                    report: report,
-                                  );
-                                },
-                              ),
-                            ],
+                          child: Icon(
+                            Icons.grid_view_rounded,
+                            color: const Color(0xFF0D9488),
+                            size: isNarrow ? 20 : 24,
                           ),
                         ),
-
+                        const SizedBox(width: 10),
                         Expanded(
-                          child: LayoutBuilder(
-                            builder: (context, constraints) {
-                              final canvasSize = Size(
-                                constraints.maxWidth,
-                                constraints.maxHeight,
-                              );
-                              return Listener(
-                                onPointerSignal: (event) {
-                                  if (event is PointerScrollEvent) {
-                                    setState(() {
-                                      final factor =
-                                          event.scrollDelta.dy < 0 ? 1.12 : 0.89;
-                                      _viewportScale = (_viewportScale * factor)
-                                          .clamp(0.5, 8.0);
-                                    });
-                                  }
-                                },
-                                child: GestureDetector(
-                                  onTapUp: (details) {
-                                    _handleCanvasTap(
-                                      details.localPosition,
-                                      canvasSize,
-                                    );
-                                  },
-                                  child: CustomPaint(
-                                    size: canvasSize,
-                                    painter: TileStudioInteractivePainter(
-                                      polygon: activePolygon,
-                                      holes: activeHoles,
-                                      config: config,
-                                      report: report,
-                                      isDark: isDark,
-                                      isWallMode: surfaceMode ==
-                                          TileSurfaceMode.roomWalls,
-                                      wallSegments: wallSegments,
-                                      wallOpenings: wallOpenings,
-                                      obstacles: surfaceMode ==
-                                              TileSurfaceMode.roomWalls
-                                          ? config.obstacles
-                                          : const [],
-                                      wallHeightCm:
-                                          widget.wallHeightMeters * 100.0,
-                                      tileTextureImage: activeTexImg,
-                                      viewportScale: _viewportScale,
-                                      viewportPan: _viewportPan,
-                                      configEpoch: _configEpoch,
-                                    ),
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-
-                        // Bottom Actions Bar
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 10,
-                          ),
-                          decoration: BoxDecoration(
-                            border: Border(top: BorderSide(color: borderCol)),
-                            color: cardBg,
-                          ),
-                          child: Wrap(
-                            alignment: WrapAlignment.spaceBetween,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            spacing: 10,
-                            runSpacing: 8,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              TextButton.icon(
-                                icon: const Icon(
-                                  Icons.delete_outline_rounded,
-                                  color: Colors.redAccent,
-                                  size: 18,
+                              Text(
+                                'Мастер умной раскладки плитки 2.0 и калькулятор',
+                                style: TextStyle(
+                                  fontSize: isNarrow ? 14 : 17,
+                                  fontWeight: FontWeight.bold,
+                                  color: textCol,
                                 ),
-                                label: Text(
+                              ),
+                              if (!isNarrow) ...[
+                                const SizedBox(height: 2),
+                                Text(
                                   surfaceMode == TileSurfaceMode.floor
-                                      ? 'Сбросить плитку пола'
-                                      : 'Сбросить плитку стен',
-                                  style:
-                                      const TextStyle(color: Colors.redAccent),
+                                      ? 'Раскладка пола: точный клиппинг, угол поворота, Anti-Sliver и плинтус'
+                                      : 'Развёртка стен: вычет проёмов, ниш, инсталляций, запил 45° и СВП',
+                                  style: TextStyle(
+                                      fontSize: 12, color: subTextCol),
                                 ),
-                                onPressed: () {
-                                  widget.onReset(
-                                    currentZone,
-                                    surfaceMode == TileSurfaceMode.roomWalls,
-                                  );
-                                  Navigator.pop(context);
-                                },
-                              ),
-                              Wrap(
-                                spacing: 10,
-                                runSpacing: 8,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  OutlinedButton(
-                                    onPressed: () => Navigator.pop(context),
-                                    child: const Text('Отмена'),
-                                  ),
-                                  if (surfaceMode ==
-                                      TileSurfaceMode.roomWalls) ...[
-                                    if (widget.targetWall != null)
-                                      FilledButton.icon(
-                                        style: FilledButton.styleFrom(
-                                          backgroundColor:
-                                              const Color(0xFF0F766E),
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 14,
-                                            vertical: 12,
-                                          ),
-                                        ),
-                                        icon: const Icon(
-                                          Icons.crop_square_rounded,
-                                          size: 16,
-                                        ),
-                                        label: const Text(
-                                          'Применить к текущей стене',
-                                          style: TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                        ),
-                                        onPressed: () {
-                                          widget.onSave(
-                                            currentZone,
-                                            config,
-                                            true,
-                                            applyToAllWalls: false,
-                                          );
-                                          Navigator.pop(context);
-                                        },
-                                      ),
-                                    FilledButton.icon(
-                                      style: FilledButton.styleFrom(
-                                        backgroundColor:
-                                            const Color(0xFF0D9488),
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 16,
-                                          vertical: 12,
-                                        ),
-                                      ),
-                                      icon: const Icon(
-                                        Icons.select_all_rounded,
-                                        size: 16,
-                                      ),
-                                      label: const Text(
-                                        'Применить ко всем стенам',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                      onPressed: () {
-                                        widget.onSave(
-                                          currentZone,
-                                          config,
-                                          true,
-                                          applyToAllWalls: true,
-                                        );
-                                        Navigator.pop(context);
-                                      },
-                                    ),
-                                  ] else
-                                    FilledButton.icon(
-                                      style: FilledButton.styleFrom(
-                                        backgroundColor:
-                                            const Color(0xFF0D9488),
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 20,
-                                          vertical: 12,
-                                        ),
-                                      ),
-                                      icon: const Icon(
-                                        Icons.check_circle_outline_rounded,
-                                        size: 18,
-                                      ),
-                                      label: const Text(
-                                        'Применить к полу',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                      onPressed: () {
-                                        widget.onSave(
-                                          currentZone,
-                                          config,
-                                          false,
-                                          applyToAllWalls: false,
-                                        );
-                                        Navigator.pop(context);
-                                      },
-                                    ),
-                                ],
-                              ),
+                              ],
                             ],
                           ),
+                        ),
+                        if (!isNarrow) ...[
+                          zoneDropdown,
+                          const SizedBox(width: 12),
+                        ],
+                        IconButton(
+                          icon: Icon(Icons.close_rounded, color: subTextCol),
+                          tooltip: 'Закрыть',
+                          onPressed: () => Navigator.pop(context),
                         ),
                       ],
                     ),
-                  ),
-                ],
+                    if (isNarrow) ...[
+                      const SizedBox(height: 6),
+                      zoneDropdown,
+                    ],
+                  ],
+                ),
               ),
-            ),
-          ],
-        ),
+              Expanded(
+                child: isNarrow
+                    ? DefaultTabController(
+                        length: 2,
+                        child: Column(
+                          children: [
+                            const TabBar(
+                              indicatorColor: Color(0xFF0D9488),
+                              labelStyle: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.bold,
+                              ),
+                              tabs: [
+                                Tab(text: 'Параметры и смета'),
+                                Tab(text: 'Чертёж раскладки'),
+                              ],
+                            ),
+                            Expanded(
+                              child: TabBarView(
+                                children: [paramsPanel, canvasPane],
+                              ),
+                            ),
+                            bottomActionsBar,
+                          ],
+                        ),
+                      )
+                    : Row(
+                        children: [
+                          SizedBox(width: 440, child: paramsPanel),
+                          Expanded(child: canvasPane),
+                        ],
+                      ),
+              ),
+            ],
+          );
+        }),
       ),
     );
   }

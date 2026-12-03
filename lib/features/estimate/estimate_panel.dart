@@ -415,6 +415,7 @@ Future<void> showEstimateSpecificationModal(
   return showDialog<void>(
     context: context,
     builder: (ctx) => AlertDialog(
+      insetPadding: adaptiveDialogInsetPadding(context),
       backgroundColor: isDarkTheme ? const Color(0xFF1E293B) : Colors.white,
       title: const Row(
         children: [
@@ -424,7 +425,7 @@ Future<void> showEstimateSpecificationModal(
         ],
       ),
       content: SizedBox(
-        width: 560,
+        width: adaptiveDialogWidth(context, 560),
         child: SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -596,16 +597,19 @@ Widget _modalLine(String label, String value) {
   return Padding(
     padding: const EdgeInsets.symmetric(vertical: 3),
     child: Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(child: Text(label, style: const TextStyle(fontSize: 12))),
         const SizedBox(width: 12),
-        Text(
-          value,
-          style: const TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.bold,
-            color: Color(0xFF0D99FF),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.right,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.bold,
+              color: Color(0xFF0D99FF),
+            ),
           ),
         ),
       ],

@@ -104,6 +104,7 @@ void showQuickEditElectricalDistanceDialog(
         }
 
         return Dialog(
+          insetPadding: adaptiveDialogInsetPadding(context),
           backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
@@ -112,7 +113,7 @@ void showQuickEditElectricalDistanceDialog(
             ),
           ),
           child: Container(
-            width: 330,
+            width: adaptiveDialogWidth(context, 340),
             padding: const EdgeInsets.all(20),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -361,6 +362,7 @@ void showQuickEditLightDistanceDialog(
         }
 
         return Dialog(
+          insetPadding: adaptiveDialogInsetPadding(context),
           backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
@@ -369,7 +371,7 @@ void showQuickEditLightDistanceDialog(
             ),
           ),
           child: Container(
-            width: 330,
+            width: adaptiveDialogWidth(context, 340),
             padding: const EdgeInsets.all(20),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -607,10 +609,9 @@ void showElectricalItemConfigDialog(
                       : const Color(0xFFCBD5E1),
                 ),
               ),
-              insetPadding:
-                  const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+              insetPadding: adaptiveDialogInsetPadding(context),
               child: Container(
-                width: 380,
+                width: adaptiveDialogWidth(context, 380),
                 padding: const EdgeInsets.all(20),
                 child: ConstrainedBox(
                   constraints: BoxConstraints(

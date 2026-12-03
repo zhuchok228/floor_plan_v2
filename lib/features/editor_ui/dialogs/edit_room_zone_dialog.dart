@@ -48,6 +48,7 @@ void showEditRoomZoneDialog(
         }
         return StatefulBuilder(
           builder: (context, setDialogState) => AlertDialog(
+            insetPadding: adaptiveDialogInsetPadding(context),
             title: Row(
               children: [
                 const Icon(
@@ -60,7 +61,9 @@ void showEditRoomZoneDialog(
                 ),
               ],
             ),
-            content: SingleChildScrollView(
+            content: SizedBox(
+              width: adaptiveDialogWidth(context, 480),
+              child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -265,6 +268,7 @@ void showEditRoomZoneDialog(
                   ),
                 ],
               ),
+            ),
             ),
             actions: [
               if (zone.isManuallyAdjusted)

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart'
     show KeyDownEvent, KeyRepeatEvent, LogicalKeyboardKey;
@@ -520,6 +522,7 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
     }
 
     return Dialog(
+      insetPadding: adaptiveDialogInsetPadding(context),
       backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       child: KeyboardListener(
@@ -540,8 +543,8 @@ class _CommandPaletteDialogState extends State<_CommandPaletteDialog> {
           }
         },
         child: SizedBox(
-          width: 560,
-          height: 460,
+          width: adaptiveDialogWidth(context, 560),
+          height: math.min(460.0, MediaQuery.sizeOf(context).height * 0.72),
           child: Column(
             children: [
               Padding(

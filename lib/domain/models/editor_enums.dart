@@ -4,6 +4,7 @@ enum EditorTool {
   overview,
   drawWall,
   drawRoomBox,
+  drawHeatedFloorZone,
   drawDimension,
   addDoor,
   addWindow,

@@ -31,6 +31,7 @@ void showCreateDoorDialog(
         final hCtrl = ctrls[1];
         final nameCtrl = ctrls[2];
         return AlertDialog(
+          insetPadding: adaptiveDialogInsetPadding(context),
           backgroundColor: isDark ? const Color(0xFF1E1E22) : Colors.white,
           title: const Row(
             children: [
@@ -39,41 +40,46 @@ void showCreateDoorDialog(
               Expanded(child: Text('Параметры новой двери (Свой размер)')),
             ],
           ),
-          content: Form(
-            key: formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextFormField(
-                  controller: nameCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Тип / Название двери',
-                    border: OutlineInputBorder(),
-                  ),
+          content: SizedBox(
+            width: adaptiveDialogWidth(context, 380),
+            child: SingleChildScrollView(
+              child: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextFormField(
+                      controller: nameCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Тип / Название двери',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: wCtrl,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      decoration: const InputDecoration(
+                        labelText: 'Ширина двери (м)',
+                        border: OutlineInputBorder(),
+                      ),
+                      validator: validateOpeningWidthM,
+                    ),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: hCtrl,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      decoration: const InputDecoration(
+                        labelText: 'Высота двери (м)',
+                        border: OutlineInputBorder(),
+                      ),
+                      validator: validateOpeningHeightM,
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  controller: wCtrl,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(
-                    labelText: 'Ширина двери (м)',
-                    border: OutlineInputBorder(),
-                  ),
-                  validator: validateOpeningWidthM,
-                ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  controller: hCtrl,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(
-                    labelText: 'Высота двери (м)',
-                    border: OutlineInputBorder(),
-                  ),
-                  validator: validateOpeningHeightM,
-                ),
-              ],
+              ),
             ),
           ),
           actions: [
@@ -135,6 +141,7 @@ void showCreateWindowDialog(
         final hCtrl = ctrls[1];
         final sillCtrl = ctrls[2];
         return AlertDialog(
+          insetPadding: adaptiveDialogInsetPadding(context),
           title: const Row(
             children: [
               Icon(Icons.window_outlined, color: Color(0xFF0284C7)),
@@ -142,44 +149,49 @@ void showCreateWindowDialog(
               Expanded(child: Text('Параметры нового окна')),
             ],
           ),
-          content: Form(
-            key: formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextFormField(
-                  controller: wCtrl,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(
-                    labelText: 'Ширина окна (м)',
-                    border: OutlineInputBorder(),
-                  ),
-                  validator: validateOpeningWidthM,
+          content: SizedBox(
+            width: adaptiveDialogWidth(context, 380),
+            child: SingleChildScrollView(
+              child: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextFormField(
+                      controller: wCtrl,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      decoration: const InputDecoration(
+                        labelText: 'Ширина окна (м)',
+                        border: OutlineInputBorder(),
+                      ),
+                      validator: validateOpeningWidthM,
+                    ),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: sillCtrl,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      decoration: const InputDecoration(
+                        labelText: 'Высота от пола (подоконник, м)',
+                        border: OutlineInputBorder(),
+                      ),
+                      validator: validateSillHeightM,
+                    ),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: hCtrl,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      decoration: const InputDecoration(
+                        labelText: 'Высота самого окна (м)',
+                        border: OutlineInputBorder(),
+                      ),
+                      validator: validateOpeningHeightM,
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  controller: sillCtrl,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(
-                    labelText: 'Высота от пола (подоконник, м)',
-                    border: OutlineInputBorder(),
-                  ),
-                  validator: validateSillHeightM,
-                ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  controller: hCtrl,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(
-                    labelText: 'Высота самого окна (м)',
-                    border: OutlineInputBorder(),
-                  ),
-                  validator: validateOpeningHeightM,
-                ),
-              ],
+              ),
             ),
           ),
           actions: [

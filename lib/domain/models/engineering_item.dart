@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:uuid/uuid.dart';
 import '../../core/geometry/vec2.dart';
 import 'editor_enums.dart';
@@ -128,13 +130,43 @@ class HeatedFloorZone {
   double feedLengthM;
   bool isElectric;
 
-  double get pipeLengthM => isElectric
-      ? (netAreaSqM * 6.67 + feedLengthM)
-      : (netAreaSqM > 0
-          ? (netAreaSqM / (pipeSpacingMm / 1000.0) * 1.12 + feedLengthM)
-          : 0.0);
+  // Extended engineering parameters (inner.su / СП 60.13330.2020 / EN 1264-2)
+  double furniturePercent;
+  double edgeZoneWidthM;
+  double edgeWallLengthM;
+  String layoutScheme; // 'snail' | 'serpentine'
+  double maxLoopLengthM;
+  double heatLossWatts; // 0 => auto (~70 W/m²)
+  double airTempC;
+  double maxSurfaceTempC; // 29 / 31 / 23 °C
+  double floorCoverR; // 0.01 / 0.05 / 0.10 / 0.15 m²·K/W
+  double deltaTK; // 5..10 K
+  double screedThicknessMm; // >= 45 mm
+  double screedLambda; // 1.2..1.4 W/(m·K)
+  int coilCount;
+  double coilLengthM;
 
-  int get loopCount => (pipeLengthM / 80.0).ceil().clamp(1, 10);
+  double get activeAreaSqM =>
+      (netAreaSqM * (1.0 - (furniturePercent.clamp(0.0, 60.0) / 100.0)))
+          .clamp(0.0, double.infinity);
+
+  double get pipeLengthM {
+    final sActive = activeAreaSqM;
+    if (sActive <= 0.0) return 0.0;
+    final stepM = (pipeSpacingMm > 0 ? pipeSpacingMm : 150.0) / 1000.0;
+    final sEdgeReq = edgeZoneWidthM.clamp(0.0, 1.0) * edgeWallLengthM.clamp(0.0, 100.0);
+    final sEdge = math.min(sEdgeReq, sActive * 0.5);
+    final sMain = math.max(sActive - sEdge, 0.0);
+    final kTurn = layoutScheme == 'serpentine' ? 1.05 : 1.10;
+    return (sMain / stepM + sEdge / 0.1) * kTurn + 2.0 * feedLengthM;
+  }
+
+  int get loopCount {
+    final len = pipeLengthM;
+    if (len <= 0.0) return 1;
+    final lMax = maxLoopLengthM.clamp(30.0, 150.0);
+    return (len / lMax).ceil().clamp(1, 24);
+  }
 
   HeatedFloorZone({
     String? id,
@@ -149,6 +181,20 @@ class HeatedFloorZone {
     this.pipeDiameterMm = 16,
     this.feedLengthM = 4.0,
     this.isElectric = false,
+    this.furniturePercent = 0.0,
+    this.edgeZoneWidthM = 0.0,
+    this.edgeWallLengthM = 0.0,
+    this.layoutScheme = 'snail',
+    this.maxLoopLengthM = 80.0,
+    this.heatLossWatts = 0.0,
+    this.airTempC = 20.0,
+    this.maxSurfaceTempC = 29.0,
+    this.floorCoverR = 0.01,
+    this.deltaTK = 7.0,
+    this.screedThicknessMm = 45.0,
+    this.screedLambda = 1.2,
+    this.coilCount = 2,
+    this.coilLengthM = 100.0,
   })  : id = (id != null && id.isNotEmpty) ? id : _uuid.v4(),
         totalWatts = totalWatts ?? (netAreaSqM * wattagePerSqM);
 
@@ -165,6 +211,20 @@ class HeatedFloorZone {
         pipeDiameterMm: pipeDiameterMm,
         feedLengthM: feedLengthM,
         isElectric: isElectric,
+        furniturePercent: furniturePercent,
+        edgeZoneWidthM: edgeZoneWidthM,
+        edgeWallLengthM: edgeWallLengthM,
+        layoutScheme: layoutScheme,
+        maxLoopLengthM: maxLoopLengthM,
+        heatLossWatts: heatLossWatts,
+        airTempC: airTempC,
+        maxSurfaceTempC: maxSurfaceTempC,
+        floorCoverR: floorCoverR,
+        deltaTK: deltaTK,
+        screedThicknessMm: screedThicknessMm,
+        screedLambda: screedLambda,
+        coilCount: coilCount,
+        coilLengthM: coilLengthM,
       );
 
   Map<String, dynamic> toJson() => {
@@ -181,6 +241,20 @@ class HeatedFloorZone {
         'pipeDiameterMm': pipeDiameterMm,
         'feedLengthM': feedLengthM,
         'isElectric': isElectric,
+        'furniturePercent': furniturePercent,
+        'edgeZoneWidthM': edgeZoneWidthM,
+        'edgeWallLengthM': edgeWallLengthM,
+        'layoutScheme': layoutScheme,
+        'maxLoopLengthM': maxLoopLengthM,
+        'heatLossWatts': heatLossWatts,
+        'airTempC': airTempC,
+        'maxSurfaceTempC': maxSurfaceTempC,
+        'floorCoverR': floorCoverR,
+        'deltaTK': deltaTK,
+        'screedThicknessMm': screedThicknessMm,
+        'screedLambda': screedLambda,
+        'coilCount': coilCount,
+        'coilLengthM': coilLengthM,
       };
 
   factory HeatedFloorZone.fromJson(Map<String, dynamic> m) {
@@ -210,6 +284,20 @@ class HeatedFloorZone {
       pipeDiameterMm: (m['pipeDiameterMm'] as num?)?.toInt() ?? 16,
       feedLengthM: (m['feedLengthM'] as num?)?.toDouble() ?? 4.0,
       isElectric: m['isElectric'] as bool? ?? false,
+      furniturePercent: (m['furniturePercent'] as num?)?.toDouble() ?? 0.0,
+      edgeZoneWidthM: (m['edgeZoneWidthM'] as num?)?.toDouble() ?? 0.0,
+      edgeWallLengthM: (m['edgeWallLengthM'] as num?)?.toDouble() ?? 0.0,
+      layoutScheme: m['layoutScheme'] as String? ?? 'snail',
+      maxLoopLengthM: (m['maxLoopLengthM'] as num?)?.toDouble() ?? 80.0,
+      heatLossWatts: (m['heatLossWatts'] as num?)?.toDouble() ?? 0.0,
+      airTempC: (m['airTempC'] as num?)?.toDouble() ?? 20.0,
+      maxSurfaceTempC: (m['maxSurfaceTempC'] as num?)?.toDouble() ?? 29.0,
+      floorCoverR: (m['floorCoverR'] as num?)?.toDouble() ?? 0.01,
+      deltaTK: (m['deltaTK'] as num?)?.toDouble() ?? 7.0,
+      screedThicknessMm: (m['screedThicknessMm'] as num?)?.toDouble() ?? 45.0,
+      screedLambda: (m['screedLambda'] as num?)?.toDouble() ?? 1.2,
+      coilCount: (m['coilCount'] as num?)?.toInt() ?? 2,
+      coilLengthM: (m['coilLengthM'] as num?)?.toDouble() ?? 100.0,
     );
   }
 }

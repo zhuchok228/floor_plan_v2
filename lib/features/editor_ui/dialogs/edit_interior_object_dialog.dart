@@ -65,8 +65,11 @@ void showEditInteriorObjectDialog(
         final bottomDistCtrl = ctrls[7];
         return StatefulBuilder(
           builder: (context, setDialogState) => AlertDialog(
+            insetPadding: adaptiveDialogInsetPadding(context),
             title: const Text('Параметры мебели и отступы от стен'),
-            content: SingleChildScrollView(
+            content: SizedBox(
+              width: adaptiveDialogWidth(context, 460),
+              child: SingleChildScrollView(
               child: Form(
                 key: formKey,
                 child: Column(
@@ -272,6 +275,7 @@ void showEditInteriorObjectDialog(
                   ],
                 ),
               ),
+            ),
             ),
             actions: [
               TextButton(

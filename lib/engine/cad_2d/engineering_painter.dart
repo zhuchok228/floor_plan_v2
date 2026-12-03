@@ -6,10 +6,258 @@ import '../../core/units/unit_formatter.dart';
 import '../../domain/models/editor_enums.dart';
 import '../../domain/models/engineering_item.dart';
 import '../../domain/models/project_document.dart';
+import '../../features/engineering/engineering_calculator.dart';
 import 'cad_2d_painter.dart' show CadTextPainterCache;
 import 'dimension_painter.dart';
 
 abstract final class EngineeringPainter {
+  /// Subdivides [bounds] into [loopCount] nearly-square, non-overlapping cells
+  /// covering 100% of [bounds].
+  static List<Rect> subdivideBoundsIntoLoops(Rect bounds, int loopCount) {
+    if (loopCount <= 1 || bounds.width <= 0 || bounds.height <= 0) {
+      return [bounds];
+    }
+
+    int bestCols = 1;
+    int bestRows = loopCount;
+    double bestScore = double.infinity;
+
+    for (int cols = 1; cols <= loopCount; cols++) {
+      final rows = (loopCount / cols).ceil();
+      final cellW = bounds.width / cols;
+      final cellH = bounds.height / rows;
+      final ratio = cellW > cellH ? cellW / cellH : cellH / cellW;
+      final wasteSlots = cols * rows - loopCount;
+      final score = ratio + wasteSlots * 0.25;
+      if (score < bestScore) {
+        bestScore = score;
+        bestCols = cols;
+        bestRows = rows;
+      }
+    }
+
+    final cells = <Rect>[];
+    final rowH = bounds.height / bestRows;
+    int remaining = loopCount;
+
+    for (int r = 0; r < bestRows; r++) {
+      final top = bounds.top + r * rowH;
+      final bottom = r == bestRows - 1 ? bounds.bottom : top + rowH;
+      final rowsLeft = bestRows - r;
+      final colsInRow = (remaining / rowsLeft).ceil().clamp(1, bestCols);
+      final colW = bounds.width / colsInRow;
+      for (int c = 0; c < colsInRow; c++) {
+        final left = bounds.left + c * colW;
+        final right = c == colsInRow - 1 ? bounds.right : left + colW;
+        cells.add(Rect.fromLTRB(left, top, right, bottom));
+      }
+      remaining -= colsInRow;
+    }
+
+    return cells;
+  }
+
+  /// Builds a true crossing-free, diagonal-free bifilar snail spiral («улитка»):
+  /// - [supply] spirals CW inward with stride 2 * stepCm.
+  /// - In the center, pipe turns 180° by stepCm.
+  /// - [returnPts] spirals CCW outward strictly interleaved midway between
+  ///   supply pipes (offset by stepCm), exiting right next to the inlet.
+  static ({List<Offset> supply, List<Offset> returnPts})
+      buildSnailSpiralPolylines(Rect cell, double stepCm) {
+    final s = stepCm.clamp(6.0, 40.0);
+    final margin = s * 0.5;
+    final x0 = cell.left + margin;
+    final y0 = cell.top + margin;
+    final x1 = cell.right - margin;
+    final y1 = cell.bottom - margin;
+
+    if (x1 - x0 < 2.0 * s || y1 - y0 < 2.0 * s) {
+      if (x1 - x0 < s * 0.5 || y1 - y0 < s * 0.5) {
+        return (supply: const [], returnPts: const []);
+      }
+      final midX = (x0 + x1) * 0.5;
+      return (
+        supply: [Offset(x0, y1), Offset(x0, y0), Offset(midX, y0)],
+        returnPts: [Offset(midX, y0), Offset(x1, y0), Offset(x1, y1)],
+      );
+    }
+
+    final twoS = 2.0 * s;
+    final maxRingsX = ((x1 - x0) / (4.0 * s)).floor();
+    final maxRingsY = ((y1 - y0) / (4.0 * s)).floor();
+    final kCount = math.min(maxRingsX, maxRingsY);
+
+    if (kCount <= 0) {
+      final midX = (x0 + x1) * 0.5;
+      return (
+        supply: [Offset(x0, y1), Offset(x0, y0), Offset(midX, y0)],
+        returnPts: [Offset(midX, y0), Offset(x1, y0), Offset(x1, y1)],
+      );
+    }
+
+    final supply = <Offset>[Offset(x0, y1)];
+    for (int k = 0; k < kCount; k++) {
+      final l = x0 + k * twoS;
+      final t = y0 + k * twoS;
+      final r = x1 - k * twoS;
+      final b = y1 - k * twoS;
+
+      supply.add(Offset(l, t)); // UP
+      supply.add(Offset(r, t)); // RIGHT
+      supply.add(Offset(r, b)); // DOWN
+      if (k < kCount - 1) {
+        supply.add(Offset(l + twoS, b)); // LEFT aligned with next L
+      }
+    }
+
+    final innerL = x0 + (kCount - 1) * twoS;
+    final innerT = y0 + (kCount - 1) * twoS;
+    final innerR = x1 - (kCount - 1) * twoS;
+    final innerB = y1 - (kCount - 1) * twoS;
+
+    // 180-degree center U-turn transition from supply end (innerR, innerB)
+    final returnPts = <Offset>[
+      Offset(innerR, innerB),
+      Offset(innerR - s, innerB),
+    ];
+
+    for (int k = kCount - 1; k >= 0; k--) {
+      final l = x0 + k * twoS;
+      final t = y0 + k * twoS;
+      final r = x1 - k * twoS;
+      final b = y1 - k * twoS;
+
+      if (k < kCount - 1) {
+        returnPts.add(Offset(r - s, b - s)); // RIGHT from previous exit
+      }
+      returnPts.add(Offset(r - s, t + s)); // UP
+      returnPts.add(Offset(l + s, t + s)); // LEFT
+      if (k > 0) {
+        returnPts.add(Offset(l + s, b + s)); // DOWN aligned with outer ring's b-s
+      } else {
+        returnPts.add(Offset(x0 + s, y1)); // DOWN exit next to inlet (x0, y1)
+      }
+    }
+
+    // Also include inner center fill loop if large center rectangle remains
+    if (innerR - innerL >= twoS * 2.2 && innerB - innerT >= twoS * 2.2) {
+      // Nothing extra needed since kCount already maximizes rings up to < 4S
+    }
+
+    return (supply: supply, returnPts: returnPts);
+  }
+
+  /// Builds a clean axis-aligned serpentine (meander) polyline inside [cell].
+  static List<Offset> buildSerpentinePolyline(Rect cell, double stepCm) {
+    final s = stepCm.clamp(6.0, 40.0);
+    final margin = s * 0.5;
+    final x0 = cell.left + margin;
+    final y0 = cell.top + margin;
+    final x1 = cell.right - margin;
+    final y1 = cell.bottom - margin;
+    if (x1 - x0 < s || y1 - y0 < s) return const [];
+
+    final pts = <Offset>[];
+    double y = y0;
+    bool leftToRight = true;
+    while (y <= y1 + 1e-3) {
+      final curY = y.clamp(y0, y1);
+      if (leftToRight) {
+        pts.add(Offset(x0, curY));
+        pts.add(Offset(x1, curY));
+      } else {
+        pts.add(Offset(x1, curY));
+        pts.add(Offset(x0, curY));
+      }
+      leftToRight = !leftToRight;
+      y += s;
+    }
+    return pts;
+  }
+
+  /// Converts an axis-aligned polyline into a smooth Path with rounded bends.
+  static Path buildRoundedPath(List<Offset> pts, double cornerRadius) {
+    final path = Path();
+    if (pts.isEmpty) return path;
+    if (pts.length <= 2) {
+      path.moveTo(pts.first.dx, pts.first.dy);
+      for (int i = 1; i < pts.length; i++) {
+        path.lineTo(pts[i].dx, pts[i].dy);
+      }
+      return path;
+    }
+
+    path.moveTo(pts.first.dx, pts.first.dy);
+    for (int i = 1; i < pts.length - 1; i++) {
+      final pPrev = pts[i - 1];
+      final pCurr = pts[i];
+      final pNext = pts[i + 1];
+
+      final vIn = pCurr - pPrev;
+      final vOut = pNext - pCurr;
+      final lenIn = vIn.distance;
+      final lenOut = vOut.distance;
+
+      if (lenIn < 1e-3 || lenOut < 1e-3) {
+        path.lineTo(pCurr.dx, pCurr.dy);
+        continue;
+      }
+
+      final r = math.min(cornerRadius, math.min(lenIn, lenOut) * 0.45);
+      final pStartCorner = pCurr - (vIn / lenIn) * r;
+      final pEndCorner = pCurr + (vOut / lenOut) * r;
+      path.lineTo(pStartCorner.dx, pStartCorner.dy);
+      path.quadraticBezierTo(pCurr.dx, pCurr.dy, pEndCorner.dx, pEndCorner.dy);
+    }
+    path.lineTo(pts.last.dx, pts.last.dy);
+    return path;
+  }
+
+  static void paintHeatedFloorZonePreview(
+    Canvas canvas,
+    Rect rect, {
+    required double canvasScale,
+    required bool isDarkTheme,
+    required CadTextPainterCache textCache,
+  }) {
+    if (rect.width < 1 && rect.height < 1) return;
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..color = const Color(0xFFF97316).withValues(alpha: 0.16)
+        ..style = PaintingStyle.fill,
+    );
+    final borderPaint = Paint()
+      ..color = const Color(0xFFEA580C)
+      ..strokeWidth = 2.0 / canvasScale
+      ..style = PaintingStyle.stroke;
+    DimensionPainter.paintDashedLine(
+        canvas, rect.topLeft, rect.topRight, borderPaint, canvasScale);
+    DimensionPainter.paintDashedLine(
+        canvas, rect.topRight, rect.bottomRight, borderPaint, canvasScale);
+    DimensionPainter.paintDashedLine(
+        canvas, rect.bottomRight, rect.bottomLeft, borderPaint, canvasScale);
+    DimensionPainter.paintDashedLine(
+        canvas, rect.bottomLeft, rect.topLeft, borderPaint, canvasScale);
+
+    final areaSqM = (rect.width * rect.height) / 10000.0;
+    final estPipeM = areaSqM / 0.15 * 1.10 + 8.0;
+    final estLoops = math.max(1, (estPipeM / 80.0).ceil());
+    final label =
+        'Зона ТП: ${areaSqM.toStringAsFixed(1)} м² · ~${estPipeM.round()} м ($estLoops конт.)';
+    final qScale = CadTextPainterCache.quantizeScale(canvasScale);
+    _paintBadge(
+      canvas,
+      rect.center,
+      label,
+      const Color(0xFFEA580C),
+      isDarkTheme,
+      canvasScale,
+      qScale,
+      textCache,
+    );
+  }
+
   static void paint(
     Canvas canvas,
     ProjectDocument doc, {
@@ -23,7 +271,7 @@ abstract final class EngineeringPainter {
     final layers = doc.layerSettings;
     final qScale = CadTextPainterCache.quantizeScale(canvasScale);
 
-    // 1. Heated floor zones (serpentine loops + net m² / W badge)
+    // 1. Heated floor zones (multi-loop snail / serpentine + badges)
     if (layers.showHeatedFloorLayer) {
       for (final hf in doc.heatedFloorZones) {
         if (hf.polygon.length < 3) continue;
@@ -45,7 +293,7 @@ abstract final class EngineeringPainter {
           path,
           Paint()
             ..color = const Color(0xFFF97316)
-                .withValues(alpha: isHfSel ? 0.24 : 0.14)
+                .withValues(alpha: isHfSel ? 0.22 : 0.12)
             ..style = PaintingStyle.fill,
         );
         canvas.drawPath(
@@ -57,58 +305,97 @@ abstract final class EngineeringPainter {
             ..strokeWidth = (isHfSel ? 2.6 : 1.6) / canvasScale,
         );
 
-        // Water underfloor heating: Snail spiral pattern («улитка») clipped to inset polygon
+        final calc = EngineeringCalculator.calculateHeatedFloor(hf);
+        final stepCm =
+            (hf.pipeSpacingMm > 0 ? hf.pipeSpacingMm / 10.0 : 15.0)
+                .clamp(10.0, 30.0);
+        final bounds = Rect.fromLTRB(minX, minY, maxX, maxY);
+        final cells = subdivideBoundsIntoLoops(bounds, calc.loops);
+
         canvas.save();
         canvas.clipPath(path);
-        final pipePaint = Paint()
-          ..color = const Color(0xFFEF4444).withValues(alpha: 0.70)
+
+        final supplyPaint = Paint()
+          ..color = const Color(0xFFEF4444).withValues(alpha: 0.78)
           ..style = PaintingStyle.stroke
           ..strokeCap = StrokeCap.round
           ..strokeJoin = StrokeJoin.round
           ..strokeWidth = 1.6 / canvasScale;
 
-        final stepCm = (hf.pipeSpacingMm > 0 ? hf.pipeSpacingMm / 10.0 : 15.0).clamp(10.0, 30.0);
-        final double doubleStep = stepCm * 2.0;
+        final returnPaint = Paint()
+          ..color = const Color(0xFF3B82F6).withValues(alpha: 0.72)
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round
+          ..strokeWidth = 1.5 / canvasScale;
 
-        double curMinX = minX + stepCm * 0.5;
-        double curMaxX = maxX - stepCm * 0.5;
-        double curMinY = minY + stepCm * 0.5;
-        double curMaxY = maxY - stepCm * 0.5;
+        final dividerPaint = Paint()
+          ..color = const Color(0xFFEA580C).withValues(alpha: 0.45)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.0 / canvasScale;
 
-        final forwardPts = <Offset>[];
-        final returnPts = <Offset>[];
+        for (int i = 0; i < cells.length; i++) {
+          final rawCell = cells[i];
+          final cell = cells.length > 1
+              ? rawCell.deflate(math.min(stepCm * 0.25, 4.0))
+              : rawCell;
 
-        while (curMaxX - curMinX >= doubleStep && curMaxY - curMinY >= doubleStep) {
-          // Feed loop inward
-          forwardPts.add(Offset(curMinX, curMinY));
-          forwardPts.add(Offset(curMaxX, curMinY));
-          forwardPts.add(Offset(curMaxX, curMaxY));
-          forwardPts.add(Offset(curMinX + doubleStep, curMaxY));
-          forwardPts.add(Offset(curMinX + doubleStep, curMinY + doubleStep));
-
-          // Return loop outward (interleaved between feed pipes)
-          returnPts.add(Offset(curMinX + stepCm, curMinY + stepCm));
-          returnPts.add(Offset(curMinX + stepCm, curMaxY - stepCm));
-          returnPts.add(Offset(curMaxX - stepCm, curMaxY - stepCm));
-          returnPts.add(Offset(curMaxX - stepCm, curMinY + stepCm));
-
-          curMinX += doubleStep;
-          curMaxX -= doubleStep;
-          curMinY += doubleStep;
-          curMaxY -= doubleStep;
-        }
-
-        final snailPath = Path();
-        if (forwardPts.isNotEmpty) {
-          snailPath.moveTo(forwardPts.first.dx, forwardPts.first.dy);
-          for (int i = 1; i < forwardPts.length; i++) {
-            snailPath.lineTo(forwardPts[i].dx, forwardPts[i].dy);
+          if (cells.length > 1) {
+            DimensionPainter.paintDashedLine(
+              canvas,
+              cell.topLeft,
+              cell.topRight,
+              dividerPaint,
+              canvasScale,
+            );
+            DimensionPainter.paintDashedLine(
+              canvas,
+              cell.bottomLeft,
+              cell.bottomRight,
+              dividerPaint,
+              canvasScale,
+            );
           }
-          for (int i = returnPts.length - 1; i >= 0; i--) {
-            snailPath.lineTo(returnPts[i].dx, returnPts[i].dy);
+
+          if (hf.layoutScheme == 'serpentine') {
+            final pts = buildSerpentinePolyline(cell, stepCm);
+            if (pts.isNotEmpty) {
+              canvas.drawPath(
+                buildRoundedPath(pts, stepCm * 0.42),
+                supplyPaint,
+              );
+            }
+          } else {
+            final snail = buildSnailSpiralPolylines(cell, stepCm);
+            if (snail.supply.length >= 2) {
+              canvas.drawPath(
+                buildRoundedPath(snail.supply, stepCm * 0.42),
+                supplyPaint,
+              );
+            }
+            if (snail.returnPts.length >= 2) {
+              canvas.drawPath(
+                buildRoundedPath(snail.returnPts, stepCm * 0.42),
+                returnPaint,
+              );
+            }
+          }
+
+          if (cells.length > 1 &&
+              cell.width * canvasScale > 55 &&
+              cell.height * canvasScale > 34) {
+            _paintBadge(
+              canvas,
+              Offset(cell.center.dx, cell.bottom - 14 / canvasScale),
+              'К${i + 1} · ${calc.loopLengthM.round()} м',
+              const Color(0xFFEA580C),
+              isDarkTheme,
+              canvasScale,
+              qScale,
+              textCache,
+            );
           }
         }
-        canvas.drawPath(snailPath, pipePaint);
         canvas.restore();
 
         if (hf.thermostatPosition != null) {
@@ -132,17 +419,23 @@ abstract final class EngineeringPainter {
           );
         }
 
+        // Place summary badge near the top edge of the zone so it never overlaps
+        // the room name badge centered inside the room.
         final cx = (minX + maxX) * 0.5;
-        final cy = (minY + maxY) * 0.5;
+        final double badgeY = (maxY - minY) * canvasScale > 70
+            ? minY + 18.0 / canvasScale
+            : (minY + maxY) * 0.5;
+        final loopWord = calc.loops == 1 ? 'конт.' : 'конт.';
+        final summaryText =
+            'ТП: ${calc.activeAreaSqM.toStringAsFixed(1)} м² · ${calc.totalPipeM.round()} м (${calc.loops} $loopWord)';
         final tp = textCache.getOrLayout(
-          text:
-              'Тёплый пол: ${hf.netAreaSqM.toStringAsFixed(1)} м² (${hf.totalWatts.round()} Вт)',
-          fontSize: 9.5 / qScale,
+          text: summaryText,
+          fontSize: 9.0 / qScale,
           colorArgb: isDarkTheme ? 0xFFFDBA74 : 0xFF9A3412,
           fontWeight: FontWeight.bold,
         );
         final rect = Rect.fromCenter(
-          center: Offset(cx, cy),
+          center: Offset(cx, badgeY),
           width: tp.width + 8 / canvasScale,
           height: tp.height + 4 / canvasScale,
         );
@@ -150,9 +443,9 @@ abstract final class EngineeringPainter {
           RRect.fromRectAndRadius(rect, Radius.circular(4 / canvasScale)),
           Paint()
             ..color = (isDarkTheme ? const Color(0xFF0F172A) : Colors.white)
-                .withValues(alpha: 0.9),
+                .withValues(alpha: 0.92),
         );
-        tp.paint(canvas, Offset(cx - tp.width / 2, cy - tp.height / 2));
+        tp.paint(canvas, Offset(cx - tp.width / 2, badgeY - tp.height / 2));
       }
     }
 

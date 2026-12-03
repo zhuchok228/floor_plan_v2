@@ -39,7 +39,7 @@ class _VisualTextureSelectorGridState extends State<VisualTextureSelectorGrid> {
       children: [
         Container(
           height: 38,
-          width: 480,
+          width: double.infinity,
           margin: const EdgeInsets.only(bottom: 8),
           padding: const EdgeInsets.symmetric(horizontal: 10),
           decoration: BoxDecoration(
@@ -132,7 +132,7 @@ class _VisualTextureSelectorGridState extends State<VisualTextureSelectorGrid> {
         const SizedBox(height: 8),
         SizedBox(
           height: 220,
-          width: 480,
+          width: double.infinity,
           child: GridView.builder(
             gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
               maxCrossAxisExtent: 145,

@@ -53,18 +53,26 @@ void showEditWallDialog(
                 .fold(0.0, (s, l) => s + l.thicknessMm);
 
             return AlertDialog(
-              title: Row(
+              insetPadding: adaptiveDialogInsetPadding(context),
+              title: Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                alignment: WrapAlignment.spaceBetween,
                 children: [
-                  const Icon(Icons.layers_rounded, color: Color(0xFF0D99FF)),
-                  const SizedBox(width: 8),
-                  const Expanded(
-                    child: Text(
-                      'Параметры и отделка стены',
-                      style: TextStyle(
-                        fontSize: 16.5,
-                        fontWeight: FontWeight.bold,
+                  const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.layers_rounded, color: Color(0xFF0D99FF)),
+                      SizedBox(width: 8),
+                      Text(
+                        'Параметры и отделка стены',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
-                    ),
+                    ],
                   ),
                   FilledButton.tonalIcon(
                     style: FilledButton.styleFrom(
@@ -94,7 +102,7 @@ void showEditWallDialog(
                 ],
               ),
               content: SizedBox(
-                width: 540,
+                width: adaptiveDialogWidth(context, 540),
                 child: SingleChildScrollView(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,

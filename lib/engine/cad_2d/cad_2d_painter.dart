@@ -1476,6 +1476,14 @@ class Cad2DPainter extends CustomPainter {
           canvasScale,
           textCache,
         );
+      } else if (uiChromeStore.selectedTool == EditorTool.drawHeatedFloorZone) {
+        EngineeringPainter.paintHeatedFloorZonePreview(
+          canvas,
+          Rect.fromPoints(pStart, pEnd),
+          canvasScale: canvasScale,
+          isDarkTheme: isDarkTheme,
+          textCache: textCache,
+        );
       } else if (uiChromeStore.pendingEngineeringPreset != null) {
         EngineeringPainter.paintPipePreview(
           canvas,
@@ -1856,7 +1864,8 @@ class Cad2DPainter extends CustomPainter {
     EditorTool tool,
     UnitFormat unit,
   ) {
-    if (tool == EditorTool.drawRoomBox) {
+    if (tool == EditorTool.drawRoomBox ||
+        tool == EditorTool.drawHeatedFloorZone) {
       final rawW = viewportStore.parseNumericPrimary();
       final rawH = viewportStore.parseNumericSecondary();
       final delta = currentEnd - start;

@@ -87,7 +87,10 @@ class _BottomDockState extends State<BottomDock> {
                             _scheduleHideThicknessPopup();
                           },
                           child: Container(
-                            width: 320,
+                            width: math.min(
+                              320.0,
+                              MediaQuery.sizeOf(context).width - 20.0,
+                            ),
                             margin: const EdgeInsets.only(bottom: 6),
                             padding: const EdgeInsets.symmetric(
                               horizontal: 14,
@@ -168,8 +171,10 @@ class _BottomDockState extends State<BottomDock> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Container(
-                            margin: const EdgeInsets.only(
-                              left: 80,
+                            margin: EdgeInsets.only(
+                              left: MediaQuery.sizeOf(context).width < 640
+                                  ? 74
+                                  : 80,
                               right: 6,
                               bottom: 4,
                             ),
@@ -618,6 +623,7 @@ class _BottomDockState extends State<BottomDock> {
         EditorTool.addShaft => 'Шахта',
         EditorTool.addWallNiche => 'Ниша',
         EditorTool.addCeilingBeam => 'Ригель',
+        EditorTool.drawHeatedFloorZone => 'Зона ТП',
         _ => 'Строительство ▾',
       };
 
@@ -781,16 +787,24 @@ class _BottomDockState extends State<BottomDock> {
         return const SizedBox.shrink();
     }
 
-    final vpH = ctrl.viewportStore.viewportSize.height;
+    final vpSize = ctrl.viewportStore.viewportSize;
+    final double screenW =
+        vpSize.width > 0 ? vpSize.width : MediaQuery.sizeOf(context).width;
+    final double screenH =
+        vpSize.height > 0 ? vpSize.height : MediaQuery.sizeOf(context).height;
+    final bool isPhone = screenW < 640.0;
+    final double effectiveWidth = math.min(width, math.max(240.0, screenW - 16.0));
+    final Alignment effectiveAlign =
+        isPhone ? Alignment.bottomCenter : alignment;
     final double maxFlyoutHeight =
-        vpH > 0 ? math.min(540.0, math.max(280.0, vpH - 150.0)) : 520.0;
+        math.min(540.0, math.max(240.0, screenH - 150.0));
 
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       constraints: const BoxConstraints(maxWidth: 900),
-      alignment: alignment,
+      alignment: effectiveAlign,
       child: Container(
-        width: width,
+        width: effectiveWidth,
         constraints: BoxConstraints(maxHeight: maxFlyoutHeight),
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
@@ -852,9 +866,15 @@ class _Bottom3DBar extends StatelessWidget {
             controller.viewportStore.cameraMode3D == CameraMode3D.walkthrough;
         final useWebGl = controller.uiStore.useWebGl3D;
 
+        final isPhone = MediaQuery.sizeOf(context).width < 640.0;
         return Container(
-          margin: const EdgeInsets.only(left: 168, right: 14, bottom: 14),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          margin: isPhone
+              ? const EdgeInsets.fromLTRB(86, 0, 10, 14)
+              : const EdgeInsets.only(left: 168, right: 14, bottom: 14),
+          padding: EdgeInsets.symmetric(
+            horizontal: isPhone ? 10 : 14,
+            vertical: isPhone ? 6 : 8,
+          ),
           decoration: BoxDecoration(
             color: (isDark ? const Color(0xFF1E293B) : Colors.white)
                 .withValues(alpha: 0.96),

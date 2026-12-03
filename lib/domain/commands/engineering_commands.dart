@@ -190,6 +190,22 @@ class UpdateHeatedFloorZoneCommand extends CadCommand {
   final int? pipeDiameterMm;
   final double? feedLengthM;
   final bool? isElectric;
+  final double? netAreaSqM;
+  final List<Vec2>? polygon;
+  final double? furniturePercent;
+  final double? edgeZoneWidthM;
+  final double? edgeWallLengthM;
+  final String? layoutScheme;
+  final double? maxLoopLengthM;
+  final double? heatLossWatts;
+  final double? airTempC;
+  final double? maxSurfaceTempC;
+  final double? floorCoverR;
+  final double? deltaTK;
+  final double? screedThicknessMm;
+  final double? screedLambda;
+  final int? coilCount;
+  final double? coilLengthM;
   @override
   final String? mergeKey;
 
@@ -203,6 +219,22 @@ class UpdateHeatedFloorZoneCommand extends CadCommand {
     this.pipeDiameterMm,
     this.feedLengthM,
     this.isElectric,
+    this.netAreaSqM,
+    this.polygon,
+    this.furniturePercent,
+    this.edgeZoneWidthM,
+    this.edgeWallLengthM,
+    this.layoutScheme,
+    this.maxLoopLengthM,
+    this.heatLossWatts,
+    this.airTempC,
+    this.maxSurfaceTempC,
+    this.floorCoverR,
+    this.deltaTK,
+    this.screedThicknessMm,
+    this.screedLambda,
+    this.coilCount,
+    this.coilLengthM,
     this.mergeKey,
   });
 
@@ -215,6 +247,8 @@ class UpdateHeatedFloorZoneCommand extends CadCommand {
     if (hf == null) return;
     _before ??= hf.clone();
     if (name != null) hf.name = name!;
+    if (netAreaSqM != null) hf.netAreaSqM = netAreaSqM!.clamp(0.0, 1000.0);
+    if (polygon != null) hf.polygon = List<Vec2>.from(polygon!);
     if (wattagePerSqM != null) {
       hf.wattagePerSqM = wattagePerSqM!.clamp(40.0, 400.0);
       hf.totalWatts =
@@ -224,6 +258,34 @@ class UpdateHeatedFloorZoneCommand extends CadCommand {
     if (pipeDiameterMm != null) hf.pipeDiameterMm = pipeDiameterMm!;
     if (feedLengthM != null) hf.feedLengthM = feedLengthM!.clamp(0.0, 100.0);
     if (isElectric != null) hf.isElectric = isElectric!;
+    if (furniturePercent != null) {
+      hf.furniturePercent = furniturePercent!.clamp(0.0, 60.0);
+    }
+    if (edgeZoneWidthM != null) {
+      hf.edgeZoneWidthM = edgeZoneWidthM!.clamp(0.0, 1.0);
+    }
+    if (edgeWallLengthM != null) {
+      hf.edgeWallLengthM = edgeWallLengthM!.clamp(0.0, 100.0);
+    }
+    if (layoutScheme != null) hf.layoutScheme = layoutScheme!;
+    if (maxLoopLengthM != null) {
+      hf.maxLoopLengthM = maxLoopLengthM!.clamp(30.0, 150.0);
+    }
+    if (heatLossWatts != null) {
+      hf.heatLossWatts = heatLossWatts!.clamp(0.0, 20000.0);
+    }
+    if (airTempC != null) hf.airTempC = airTempC!.clamp(15.0, 30.0);
+    if (maxSurfaceTempC != null) {
+      hf.maxSurfaceTempC = maxSurfaceTempC!.clamp(20.0, 35.0);
+    }
+    if (floorCoverR != null) hf.floorCoverR = floorCoverR!.clamp(0.0, 0.3);
+    if (deltaTK != null) hf.deltaTK = deltaTK!.clamp(3.0, 15.0);
+    if (screedThicknessMm != null) {
+      hf.screedThicknessMm = screedThicknessMm!.clamp(20.0, 120.0);
+    }
+    if (screedLambda != null) hf.screedLambda = screedLambda!.clamp(0.5, 2.5);
+    if (coilCount != null) hf.coilCount = coilCount!.clamp(0, 100);
+    if (coilLengthM != null) hf.coilLengthM = coilLengthM!.clamp(20.0, 1000.0);
   }
 
   @override
@@ -251,6 +313,22 @@ class UpdateHeatedFloorZoneCommand extends CadCommand {
       pipeDiameterMm: next.pipeDiameterMm ?? pipeDiameterMm,
       feedLengthM: next.feedLengthM ?? feedLengthM,
       isElectric: next.isElectric ?? isElectric,
+      netAreaSqM: next.netAreaSqM ?? netAreaSqM,
+      polygon: next.polygon ?? polygon,
+      furniturePercent: next.furniturePercent ?? furniturePercent,
+      edgeZoneWidthM: next.edgeZoneWidthM ?? edgeZoneWidthM,
+      edgeWallLengthM: next.edgeWallLengthM ?? edgeWallLengthM,
+      layoutScheme: next.layoutScheme ?? layoutScheme,
+      maxLoopLengthM: next.maxLoopLengthM ?? maxLoopLengthM,
+      heatLossWatts: next.heatLossWatts ?? heatLossWatts,
+      airTempC: next.airTempC ?? airTempC,
+      maxSurfaceTempC: next.maxSurfaceTempC ?? maxSurfaceTempC,
+      floorCoverR: next.floorCoverR ?? floorCoverR,
+      deltaTK: next.deltaTK ?? deltaTK,
+      screedThicknessMm: next.screedThicknessMm ?? screedThicknessMm,
+      screedLambda: next.screedLambda ?? screedLambda,
+      coilCount: next.coilCount ?? coilCount,
+      coilLengthM: next.coilLengthM ?? coilLengthM,
       mergeKey: mergeKey,
     );
     merged._before = _before;

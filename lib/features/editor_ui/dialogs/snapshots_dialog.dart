@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../../app/app_controller.dart';
@@ -44,6 +46,7 @@ class _SnapshotsDialogState extends State<_SnapshotsDialog> {
         final snaps = doc.snapshots;
 
         return AlertDialog(
+          insetPadding: adaptiveDialogInsetPadding(context),
           backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
           title: Row(
             children: [
@@ -66,8 +69,8 @@ class _SnapshotsDialogState extends State<_SnapshotsDialog> {
             ],
           ),
           content: SizedBox(
-            width: 620,
-            height: 430,
+            width: adaptiveDialogWidth(context, 620),
+            height: math.min(430.0, MediaQuery.sizeOf(context).height * 0.65),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

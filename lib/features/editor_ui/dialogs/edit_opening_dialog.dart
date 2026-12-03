@@ -8,6 +8,7 @@ import '../../../domain/commands/cad_command.dart';
 import '../../../domain/commands/opening_commands.dart';
 import '../../../domain/models/editor_enums.dart';
 import '../../../domain/models/wall.dart';
+import '../utils/cad_ui_helpers.dart';
 import 'dialog_controller_scope.dart';
 import 'dialog_validators.dart';
 
@@ -63,12 +64,15 @@ void showEditOpeningDialog(
         final offsetEndCtrl = ctrls[4];
         return StatefulBuilder(
           builder: (context, setDialogState) => AlertDialog(
+            insetPadding: adaptiveDialogInsetPadding(context),
             title: Text(
               op.type == OpeningType.door
                   ? 'Настройка двери'
                   : 'Настройка окна',
             ),
-            content: SingleChildScrollView(
+            content: SizedBox(
+              width: adaptiveDialogWidth(context, 440),
+              child: SingleChildScrollView(
               child: Form(
                 key: formKey,
                 child: Column(
@@ -221,6 +225,7 @@ void showEditOpeningDialog(
                   ],
                 ),
               ),
+            ),
             ),
             actions: [
               TextButton(

@@ -82,6 +82,7 @@ class _KitchenConfiguratorDialogState
     final tri = preview.workTriangle;
 
     return AlertDialog(
+      insetPadding: adaptiveDialogInsetPadding(context),
       backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
       title: Row(
         children: [
@@ -104,7 +105,7 @@ class _KitchenConfiguratorDialogState
         ],
       ),
       content: SizedBox(
-        width: 500,
+        width: adaptiveDialogWidth(context, 500),
         child: SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

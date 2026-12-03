@@ -244,12 +244,30 @@ class EngineeringFlyout extends StatelessWidget {
                       isDark: isDark,
                       icon: Icons.calculate_outlined,
                       color: const Color(0xFFEA580C),
-                      title: 'Калькулятор трубы и параметров',
-                      subtitle: 'Шаг (100/150/200 мм), метры трубы, контуры',
+                      title: 'Калькулятор трубы, бухт и расчётов',
+                      subtitle: 'Шаг, бухты, контуры (≤80 м), гидравлика',
                       onTap: () {
                         controller.uiStore
                             .setActiveDockFlyout(ActiveDockFlyout.none);
                         showHeatedFloorCalculatorDialog(context, controller);
+                      },
+                    ),
+                    _tile(
+                      isDark: isDark,
+                      icon: Icons.crop_free_rounded,
+                      color: const Color(0xFFEF4444),
+                      title: 'Нарисовать зону тёплого пола',
+                      subtitle:
+                          'Произвольный участок на плане (не зависит от стен)',
+                      onTap: () {
+                        controller.uiStore
+                            .setActiveDockFlyout(ActiveDockFlyout.none);
+                        controller.uiStore
+                            .setSelectedTool(EditorTool.drawHeatedFloorZone);
+                        showFloatingSnackBar(
+                          context,
+                          'Проведите по плану, чтобы задать зону тёплого пола',
+                        );
                       },
                     ),
                     const Divider(height: 12),

@@ -35,6 +35,7 @@ import '../../domain/models/project_document.dart';
 import '../../domain/models/room_zone.dart';
 import '../../domain/models/wall.dart';
 import '../../domain/models/wall_opening.dart';
+import '../../features/engineering/engineering_calculator.dart';
 import 'auto_pan_controller.dart';
 import 'cad_2d_painter.dart';
 import 'selection_hit_tester.dart';
@@ -321,7 +322,7 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
               ((w.start - newEndVec).length < 8.0 ||
                   (w.end - newEndVec).length < 8.0),
         );
-        vp.setPreviewSegment(start: null, end: null);
+        vp.clearPreviews();
         if (closedLoop) {
           ui.setSelectedTool(EditorTool.overview);
         }
@@ -348,7 +349,7 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
           SelectionEntityType.engineering,
           newItem.id,
         );
-        vp.setPreviewSegment(start: null, end: null);
+        vp.clearPreviews();
         return;
       }
     } else if (ui.selectedTool == EditorTool.drawDimension) {
@@ -370,6 +371,31 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
             Rect2(rect.left, rect.top, rect.right, rect.bottom),
             thicknessCm: ui.currentThicknessCm,
           ),
+        );
+      }
+    } else if (ui.selectedTool == EditorTool.drawHeatedFloorZone) {
+      final rect = Rect.fromPoints(start, end);
+      if (rect.width >= 30 && rect.height >= 30) {
+        final poly = [
+          Vec2(rect.left, rect.top),
+          Vec2(rect.right, rect.top),
+          Vec2(rect.right, rect.bottom),
+          Vec2(rect.left, rect.bottom),
+        ];
+        final hf = EngineeringCalculator.buildCustomHeatedFloorZone(
+          polygon: poly,
+          name: 'Зона ТП ${doc.heatedFloorZones.length + 1}',
+          objects: doc.objects,
+        );
+        docStore.execute(AddHeatedFloorZoneCommand(hf));
+        widget.controller.selectionStore.selectSingle(
+          SelectionEntityType.heatedFloor,
+          hf.id,
+        );
+        ui.setSelectedTool(EditorTool.overview);
+        vp.clearPreviews();
+        widget.onShowMessage?.call(
+          'Зона ТП: ${hf.activeAreaSqM.toStringAsFixed(1)} м² (${hf.pipeLengthM.toStringAsFixed(0)} м, ${hf.loopCount} конт.)',
         );
       }
     }
@@ -405,7 +431,8 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
         preferWallFaces: ui.selectedTool == EditorTool.drawDimension,
       );
       vp.setPreviewSegment(start: vp.previewStart, end: nextEnd);
-    } else if (ui.selectedTool == EditorTool.drawRoomBox &&
+    } else if ((ui.selectedTool == EditorTool.drawRoomBox ||
+            ui.selectedTool == EditorTool.drawHeatedFloorZone) &&
         vp.previewStart != null) {
       final nextEnd = _snapPoint(
         worldPos,
@@ -518,7 +545,8 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
       return;
     }
 
-    if (ui.selectedTool == EditorTool.drawRoomBox) {
+    if (ui.selectedTool == EditorTool.drawRoomBox ||
+        ui.selectedTool == EditorTool.drawHeatedFloorZone) {
       if (_isMobileTouch) {
         vp.clearPreviews();
         return;
@@ -1113,6 +1141,7 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
           } else if (event.buttons == kSecondaryMouseButton &&
               ((ui.selectedTool == EditorTool.drawWall ||
                       ui.selectedTool == EditorTool.drawRoomBox ||
+                      ui.selectedTool == EditorTool.drawHeatedFloorZone ||
                       ui.selectedTool == EditorTool.drawDimension) ||
                   ui.pendingEngineeringPreset != null) &&
               vp.previewStart != null) {
@@ -1157,11 +1186,15 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
         },
         onPointerCancel: (_) {
           _activePointers = math.max(0, _activePointers - 1);
+          if (_activePointers == 0) {
+            _wasTwoFingerGesture = false;
+          }
           _isMiddleMousePanning = false;
           _secondaryDownCancelledPreview = false;
           _lastMiddleMousePos = null;
           _pointerDownWorldPos = null;
           _autoPan.stop();
+          vp.clearPreviews();
         },
         onPointerHover: (event) {
           final worldPos = vp.screenToWorld(event.localPosition);
@@ -1175,7 +1208,8 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
               allowWallFaces: false,
             );
             vp.setPreviewSegment(start: vp.previewStart, end: nextEnd);
-          } else if (ui.selectedTool == EditorTool.drawRoomBox &&
+          } else if ((ui.selectedTool == EditorTool.drawRoomBox ||
+                  ui.selectedTool == EditorTool.drawHeatedFloorZone) &&
               vp.previewStart != null) {
             final nextEnd = _snapPoint(
               worldPos,
@@ -1242,6 +1276,7 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
             }
             if ((ui.selectedTool == EditorTool.drawWall ||
                     ui.selectedTool == EditorTool.drawRoomBox ||
+                    ui.selectedTool == EditorTool.drawHeatedFloorZone ||
                     ui.selectedTool == EditorTool.drawDimension ||
                     ui.pendingEngineeringPreset != null) &&
                 vp.previewStart != null) {
@@ -1354,6 +1389,7 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
             }
 
             if (ui.selectedTool == EditorTool.drawRoomBox ||
+                ui.selectedTool == EditorTool.drawHeatedFloorZone ||
                 ui.selectedTool == EditorTool.drawDimension) {
               if (vp.previewStart == null) {
                 final s = _snapPoint(
@@ -1540,7 +1576,7 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
 
             _draggedCornerOriginal = null;
               _autoPan.stop();
-              vp.setPreviewSegment(start: null, end: null);
+              vp.clearPreviews();
               final nextScale = (_baseScale * details.scale).clamp(0.25, 4.0);
               final nextOffset = details.localFocalPoint -
                   ((_baseFocalPoint - _baseCanvasOffset) / _baseScale) *
@@ -1611,7 +1647,8 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
               return;
             }
 
-            if (ui.selectedTool == EditorTool.drawRoomBox &&
+            if ((ui.selectedTool == EditorTool.drawRoomBox ||
+                    ui.selectedTool == EditorTool.drawHeatedFloorZone) &&
                 vp.previewStart != null) {
               _autoPan.startOrUpdate(
                 screenPos,
@@ -1794,6 +1831,7 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
               _activeCornerMergeKey = null;
               _underlayDragStartWorld = null;
               _underlayInitialOffset = null;
+              vp.clearPreviews();
               return;
             }
 
@@ -1838,9 +1876,12 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
             sel.updateMarquee(null, leftToRight: sel.isMarqueeLeftToRight);
 
             vp.clearNumericDragContext();
-            if (ui.selectedTool != EditorTool.drawWall &&
-                ui.pendingEngineeringPreset == null) {
+            if (_isMobileTouch ||
+                (ui.selectedTool != EditorTool.drawWall &&
+                    ui.pendingEngineeringPreset == null)) {
               vp.clearPreviews();
+            } else {
+              vp.clearSnapFeedback();
             }
 
             if (_hasDraggedDuringCurrentGesture) {
@@ -1914,9 +1955,16 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
     final bool hasPreview = vp.previewStart != null &&
         (tool == EditorTool.drawWall ||
             tool == EditorTool.drawRoomBox ||
+            tool == EditorTool.drawHeatedFloorZone ||
             tool == EditorTool.drawDimension);
     final bool hasDrag = vp.isNumericDragActive;
     if (!hasPreview && !hasDrag) return const SizedBox.shrink();
+    if (_isMobileTouch && !hasDrag) {
+      final pEnd = vp.previewEnd;
+      if (pEnd == null || (pEnd - vp.previewStart!).distance < 3.0) {
+        return const SizedBox.shrink();
+      }
+    }
 
     final unit = doc.unitFormat;
     final unitSuffix = unit == UnitFormat.millimeters ? 'мм' : 'м';
@@ -1943,7 +1991,8 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
                 )
               : '0 $unitSuffix';
       secondaryDisplay = '';
-    } else if (tool == EditorTool.drawRoomBox) {
+    } else if (tool == EditorTool.drawRoomBox ||
+        tool == EditorTool.drawHeatedFloorZone) {
       labelA = 'W';
       labelB = 'H';
       final delta = (vp.previewEnd ?? vp.previewStart!) - vp.previewStart!;
@@ -2015,11 +2064,13 @@ class _Cad2DCanvasState extends State<Cad2DCanvas> {
                   active: activeField == 1,
                 ),
               ],
-              const SizedBox(width: 6),
-              const Text(
-                'Tab | Enter',
-                style: TextStyle(color: Color(0xFF94A3B8), fontSize: 10),
-              ),
+              if (!_isMobileTouch) ...[
+                const SizedBox(width: 6),
+                const Text(
+                  'Tab | Enter',
+                  style: TextStyle(color: Color(0xFF94A3B8), fontSize: 10),
+                ),
+              ],
             ],
           ),
         ),

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../utils/cad_ui_helpers.dart';
+
 void showKeyboardShortcutsModal(
   BuildContext context, {
   required bool isDarkTheme,
@@ -45,18 +47,21 @@ void showKeyboardShortcutsModal(
   showDialog(
     context: context,
     builder: (ctx) => AlertDialog(
+      insetPadding: adaptiveDialogInsetPadding(context),
       title: const Row(
         children: [
           Icon(Icons.keyboard_alt_outlined, color: Color(0xFF0D99FF)),
           SizedBox(width: 10),
-          Text(
-            'Горячие клавиши и управление',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+          Expanded(
+            child: Text(
+              'Горячие клавиши и управление',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+            ),
           ),
         ],
       ),
       content: SizedBox(
-        width: 560,
+        width: adaptiveDialogWidth(context, 560),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,

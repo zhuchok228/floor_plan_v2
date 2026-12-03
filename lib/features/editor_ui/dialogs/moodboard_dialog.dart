@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../../app/app_controller.dart';
@@ -36,6 +38,7 @@ class _MoodboardDialog extends StatelessWidget {
     final zones = doc.zones;
 
     return AlertDialog(
+      insetPadding: adaptiveDialogInsetPadding(context),
       backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
       title: Row(
         children: [
@@ -58,8 +61,8 @@ class _MoodboardDialog extends StatelessWidget {
         ],
       ),
       content: SizedBox(
-        width: 580,
-        height: 420,
+        width: adaptiveDialogWidth(context, 580),
+        height: math.min(420.0, MediaQuery.sizeOf(context).height * 0.65),
         child: GridView.builder(
           gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: 2,

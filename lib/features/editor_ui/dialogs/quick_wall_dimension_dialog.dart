@@ -38,6 +38,7 @@ void showQuickWallDimensionDialog(
         return StatefulBuilder(
           builder: (context, setDlgState) {
             return AlertDialog(
+              insetPadding: adaptiveDialogInsetPadding(context),
               backgroundColor: dlgBg,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),
@@ -80,7 +81,7 @@ void showQuickWallDimensionDialog(
                 ],
               ),
               content: SizedBox(
-                width: 380,
+                width: adaptiveDialogWidth(context, 380),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,

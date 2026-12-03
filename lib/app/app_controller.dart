@@ -52,6 +52,7 @@ class AppController {
   String? _underlayImageKey;
   int _underlayImageEpoch = 0;
   bool _disposed = false;
+  late EditorTool _lastUiTool;
 
   AppController({
     DocumentStore? docStore,
@@ -65,7 +66,18 @@ class AppController {
         viewportStore = viewportStore ?? ViewportStore(),
         uiStore = uiStore ?? UiChromeStore(),
         assetCatalog = assetCatalog ?? AssetCatalogService(),
-        meshLoader = meshLoader ?? MeshLoaderService();
+        meshLoader = meshLoader ?? MeshLoaderService() {
+    _lastUiTool = this.uiStore.selectedTool;
+    this.uiStore.addListener(_onUiStoreChanged);
+  }
+
+  void _onUiStoreChanged() {
+    if (_disposed) return;
+    if (uiStore.selectedTool != _lastUiTool) {
+      _lastUiTool = uiStore.selectedTool;
+      viewportStore.clearPreviews();
+    }
+  }
 
   ui.Image? get underlayImage => _underlayImage;
   int get underlayImageEpoch => _underlayImageEpoch;
@@ -1129,6 +1141,7 @@ class AppController {
 
   void dispose() {
     _disposed = true;
+    uiStore.removeListener(_onUiStoreChanged);
     _underlayImage?.dispose();
     _underlayImage = null;
     docStore.dispose();

@@ -8,6 +8,7 @@ import '../../../core/units/unit_formatter.dart';
 import '../../../domain/commands/cad_command.dart';
 import '../../../domain/commands/wall_commands.dart';
 import '../../../domain/models/wall.dart';
+import '../utils/cad_ui_helpers.dart';
 
 class _TapeSegment {
   final double lengthCm;
@@ -165,6 +166,7 @@ class _LaserTapeWizardDialogState extends State<_LaserTapeWizardDialog> {
     ];
 
     return AlertDialog(
+      insetPadding: adaptiveDialogInsetPadding(context),
       backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
       title: const Row(
         children: [
@@ -174,7 +176,7 @@ class _LaserTapeWizardDialogState extends State<_LaserTapeWizardDialog> {
         ],
       ),
       content: SizedBox(
-        width: 660,
+        width: adaptiveDialogWidth(context, 660),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,

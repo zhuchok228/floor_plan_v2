@@ -33,14 +33,17 @@ class FloorPlanApp extends StatelessWidget {
                   bodyColor: const Color(0xFF0F172A),
                   displayColor: const Color(0xFF0F172A),
                 ),
-            dialogTheme: const DialogThemeData(
+            dialogTheme: DialogThemeData(
               backgroundColor: Colors.white,
-              titleTextStyle: TextStyle(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+              titleTextStyle: const TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
                 color: Color(0xFF0F172A),
               ),
-              contentTextStyle: TextStyle(
+              contentTextStyle: const TextStyle(
                 fontSize: 13,
                 color: Color(0xFF334155),
               ),
@@ -89,14 +92,17 @@ class FloorPlanApp extends StatelessWidget {
                   bodyColor: const Color(0xFFF1F5F9),
                   displayColor: Colors.white,
                 ),
-            dialogTheme: const DialogThemeData(
-              backgroundColor: Color(0xFF1E293B),
-              titleTextStyle: TextStyle(
+            dialogTheme: DialogThemeData(
+              backgroundColor: const Color(0xFF1E293B),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+              titleTextStyle: const TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
                 color: Colors.white,
               ),
-              contentTextStyle: TextStyle(
+              contentTextStyle: const TextStyle(
                 fontSize: 13,
                 color: Color(0xFFE2E8F0),
               ),

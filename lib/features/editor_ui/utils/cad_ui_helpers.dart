@@ -239,3 +239,58 @@ void showFloatingSnackBar(
       ),
     );
 }
+
+bool isCompactScreen(BuildContext context) =>
+    MediaQuery.sizeOf(context).width < 640.0;
+
+EdgeInsets adaptiveDialogInsetPadding(BuildContext context) =>
+    isCompactScreen(context)
+        ? const EdgeInsets.symmetric(horizontal: 10, vertical: 14)
+        : const EdgeInsets.symmetric(horizontal: 32, vertical: 24);
+
+double adaptiveDialogWidth(BuildContext context, double desktopWidth) {
+  final w = MediaQuery.sizeOf(context).width;
+  return math.min(desktopWidth, math.max(240.0, w - 28.0));
+}
+
+Widget buildAdaptiveKvRow({
+  required String label,
+  required String value,
+  Color? labelColor,
+  Color? valueColor,
+  double labelFontSize = 12.0,
+  double valueFontSize = 12.5,
+  bool boldValue = true,
+}) {
+  return Padding(
+    padding: const EdgeInsets.symmetric(vertical: 3),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          flex: 3,
+          child: Text(
+            label,
+            style: TextStyle(fontSize: labelFontSize, color: labelColor),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Flexible(
+          flex: 2,
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                fontSize: valueFontSize,
+                fontWeight: boldValue ? FontWeight.bold : FontWeight.w500,
+                color: valueColor,
+              ),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}

@@ -15,6 +15,7 @@ class BottomStatusBar extends StatelessWidget {
         EditorTool.overview => 'Выделить',
         EditorTool.drawWall => 'Стена',
         EditorTool.drawRoomBox => 'Коробка (в свету)',
+        EditorTool.drawHeatedFloorZone => 'Зона тёплого пола',
         EditorTool.drawDimension => 'Размер',
         EditorTool.addDoor => 'Дверь',
         EditorTool.addWindow => 'Окно',

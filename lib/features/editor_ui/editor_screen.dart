@@ -824,21 +824,28 @@ class _FloorPlanEditorState extends State<FloorPlanEditor>
                   ),
 
                   if (_controller.uiStore.showEstimateFlyout && !is3DMode)
-                    Align(
-                      alignment: Alignment.topLeft,
-                      child: SafeArea(
-                        child: Container(
-                          width: math.min(
-                            380.0,
-                            math.max(240.0, constraints.maxWidth - 250.0),
-                          ),
-                          constraints: BoxConstraints(
-                            maxHeight: math.min(
-                              460.0,
-                              math.max(220.0, constraints.maxHeight - 170.0),
+                    Builder(builder: (context) {
+                      final isPhone = constraints.maxWidth < 640;
+                      return Align(
+                        alignment:
+                            isPhone ? Alignment.topCenter : Alignment.topLeft,
+                        child: SafeArea(
+                          child: Container(
+                            width: isPhone
+                                ? constraints.maxWidth - 20.0
+                                : math.min(
+                                    380.0,
+                                    math.max(240.0, constraints.maxWidth - 250.0),
+                                  ),
+                            constraints: BoxConstraints(
+                              maxHeight: math.min(
+                                460.0,
+                                math.max(220.0, constraints.maxHeight - 170.0),
+                              ),
                             ),
-                          ),
-                          margin: const EdgeInsets.only(left: 236, top: 68),
+                            margin: isPhone
+                                ? const EdgeInsets.fromLTRB(10, 58, 10, 0)
+                                : const EdgeInsets.only(left: 236, top: 68),
                           padding: const EdgeInsets.all(16),
                           decoration: BoxDecoration(
                             color: isDark
@@ -860,15 +867,16 @@ class _FloorPlanEditorState extends State<FloorPlanEditor>
                               ),
                             ],
                           ),
-                          child: EstimateFlyoutPanel(
-                            controller: _controller,
-                            onClose: () =>
-                                _controller.uiStore.toggleEstimateFlyout(),
-                            onExportPdf: _exportProjectAlbumPdf,
+                            child: EstimateFlyoutPanel(
+                              controller: _controller,
+                              onClose: () =>
+                                  _controller.uiStore.toggleEstimateFlyout(),
+                              onExportPdf: _exportProjectAlbumPdf,
+                            ),
                           ),
                         ),
-                      ),
-                    ),
+                      );
+                    }),
 
                   MetricsPanel(controller: _controller),
 
@@ -877,10 +885,14 @@ class _FloorPlanEditorState extends State<FloorPlanEditor>
                   OnboardingStarterCard(controller: _controller),
 
                   Align(
-                    alignment: Alignment.topRight,
+                    alignment: constraints.maxWidth < 640
+                        ? Alignment.topCenter
+                        : Alignment.topRight,
                     child: SafeArea(
                       child: Padding(
-                        padding: const EdgeInsets.only(top: 80, right: 14),
+                        padding: constraints.maxWidth < 640
+                            ? const EdgeInsets.fromLTRB(10, 62, 10, 84)
+                            : const EdgeInsets.only(top: 80, right: 14),
                         child: PropertyInspector(
                           controller: _controller,
                           onOpenEditWallDialog: (idx) => showEditWallDialog(
@@ -896,17 +908,24 @@ class _FloorPlanEditorState extends State<FloorPlanEditor>
 
                   if (_controller.uiStore.showFilterFlyout && !is3DMode)
                     Align(
-                      alignment: Alignment.topRight,
+                      alignment: constraints.maxWidth < 640
+                          ? Alignment.topCenter
+                          : Alignment.topRight,
                       child: SafeArea(
                         child: Container(
-                          width: 290,
+                          width: constraints.maxWidth < 640
+                              ? constraints.maxWidth - 20.0
+                              : 290,
                           constraints: BoxConstraints(
                             maxHeight: math.max(
                               220.0,
-                              constraints.maxHeight - 110.0,
+                              constraints.maxHeight -
+                                  (constraints.maxWidth < 640 ? 150.0 : 110.0),
                             ),
                           ),
-                          margin: const EdgeInsets.only(right: 60, top: 50),
+                          margin: constraints.maxWidth < 640
+                              ? const EdgeInsets.fromLTRB(10, 58, 10, 0)
+                              : const EdgeInsets.only(right: 60, top: 50),
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
                             color: isDark
@@ -940,12 +959,23 @@ class _FloorPlanEditorState extends State<FloorPlanEditor>
 
                   if (_controller.uiStore.showSettingsFlyout && !is3DMode)
                     Align(
-                      alignment: Alignment.topRight,
+                      alignment: constraints.maxWidth < 640
+                          ? Alignment.topCenter
+                          : Alignment.topRight,
                       child: SafeArea(
                         child: Container(
-                          width: 380,
-                          constraints: const BoxConstraints(maxHeight: 560),
-                          margin: const EdgeInsets.only(right: 20, top: 56),
+                          width: constraints.maxWidth < 640
+                              ? constraints.maxWidth - 20.0
+                              : 380,
+                          constraints: BoxConstraints(
+                            maxHeight: math.min(
+                              560.0,
+                              math.max(220.0, constraints.maxHeight - 150.0),
+                            ),
+                          ),
+                          margin: constraints.maxWidth < 640
+                              ? const EdgeInsets.fromLTRB(10, 58, 10, 0)
+                              : const EdgeInsets.only(right: 20, top: 56),
                           padding: const EdgeInsets.all(16),
                           decoration: BoxDecoration(
                             color: isDark
@@ -979,12 +1009,23 @@ class _FloorPlanEditorState extends State<FloorPlanEditor>
 
                   if (_controller.uiStore.showUnderlayFlyout && !is3DMode)
                     Align(
-                      alignment: Alignment.topRight,
+                      alignment: constraints.maxWidth < 640
+                          ? Alignment.topCenter
+                          : Alignment.topRight,
                       child: SafeArea(
                         child: Container(
-                          width: 310,
-                          constraints: const BoxConstraints(maxHeight: 520),
-                          margin: const EdgeInsets.only(right: 60, top: 56),
+                          width: constraints.maxWidth < 640
+                              ? constraints.maxWidth - 20.0
+                              : 310,
+                          constraints: BoxConstraints(
+                            maxHeight: math.min(
+                              520.0,
+                              math.max(220.0, constraints.maxHeight - 150.0),
+                            ),
+                          ),
+                          margin: constraints.maxWidth < 640
+                              ? const EdgeInsets.fromLTRB(10, 58, 10, 0)
+                              : const EdgeInsets.only(right: 60, top: 56),
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
                             color: isDark
@@ -1018,12 +1059,23 @@ class _FloorPlanEditorState extends State<FloorPlanEditor>
 
                   if (_controller.uiStore.showValidationFlyout && !is3DMode)
                     Align(
-                      alignment: Alignment.topRight,
+                      alignment: constraints.maxWidth < 640
+                          ? Alignment.topCenter
+                          : Alignment.topRight,
                       child: SafeArea(
                         child: Container(
-                          width: 340,
-                          constraints: const BoxConstraints(maxHeight: 500),
-                          margin: const EdgeInsets.only(right: 60, top: 56),
+                          width: constraints.maxWidth < 640
+                              ? constraints.maxWidth - 20.0
+                              : 340,
+                          constraints: BoxConstraints(
+                            maxHeight: math.min(
+                              500.0,
+                              math.max(220.0, constraints.maxHeight - 150.0),
+                            ),
+                          ),
+                          margin: constraints.maxWidth < 640
+                              ? const EdgeInsets.fromLTRB(10, 58, 10, 0)
+                              : const EdgeInsets.only(right: 60, top: 56),
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
                             color: isDark
@@ -1056,8 +1108,10 @@ class _FloorPlanEditorState extends State<FloorPlanEditor>
                   ListenableBuilder(
                     listenable: _controller.viewportStore,
                     builder: (context, _) {
-                      final isDrawing =
-                          _controller.viewportStore.previewStart != null;
+                      final vp = _controller.viewportStore;
+                      final isDrawing = vp.previewStart != null &&
+                          vp.previewEnd != null &&
+                          (vp.previewEnd! - vp.previewStart!).distance >= 3.0;
                       final isMobile = constraints.maxWidth < 720;
                       return AnimatedOpacity(
                         opacity: (isDrawing && isMobile) ? 0.0 : 1.0,
@@ -1091,9 +1145,12 @@ class _FloorPlanEditorState extends State<FloorPlanEditor>
                         alignment: Alignment.topCenter,
                         child: SafeArea(
                           child: Container(
-                            margin: const EdgeInsets.only(top: 60),
+                            constraints: BoxConstraints(
+                              maxWidth: constraints.maxWidth - 20.0,
+                            ),
+                            margin: const EdgeInsets.only(top: 60, left: 10, right: 10),
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
+                              horizontal: 14,
                               vertical: 8,
                             ),
                             decoration: BoxDecoration(
@@ -1112,15 +1169,17 @@ class _FloorPlanEditorState extends State<FloorPlanEditor>
                                   size: 18,
                                 ),
                                 const SizedBox(width: 8),
-                                Text(
-                                  'Корректировка «${editingBoundaryZone.name}»: тяните зеленые точки',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w600,
-                                    fontSize: 12.5,
+                                Flexible(
+                                  child: Text(
+                                    'Корректировка «${editingBoundaryZone.name}»: тяните зеленые точки',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 12.5,
+                                    ),
                                   ),
                                 ),
-                                const SizedBox(width: 12),
+                                const SizedBox(width: 10),
                                 FilledButton(
                                   style: FilledButton.styleFrom(
                                     backgroundColor: Colors.white,
@@ -1286,8 +1345,10 @@ class _FloorPlanEditorState extends State<FloorPlanEditor>
                   ListenableBuilder(
                     listenable: _controller.viewportStore,
                     builder: (context, _) {
-                      final isDrawing =
-                          _controller.viewportStore.previewStart != null;
+                      final vp = _controller.viewportStore;
+                      final isDrawing = vp.previewStart != null &&
+                          vp.previewEnd != null &&
+                          (vp.previewEnd! - vp.previewStart!).distance >= 3.0;
                       final isMobile = constraints.maxWidth < 720;
                       return AnimatedOpacity(
                         opacity: (isDrawing && isMobile) ? 0.0 : 1.0,
