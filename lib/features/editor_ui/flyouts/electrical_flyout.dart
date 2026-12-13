@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../app/app_controller.dart';
 import '../../../core/units/unit_formatter.dart';
 import '../../../domain/models/editor_enums.dart';
+import '../dialogs/electrical_calculator_dialog.dart';
 import '../utils/cad_ui_helpers.dart';
 
 class ElectricalFlyout extends StatelessWidget {
@@ -86,7 +87,9 @@ class ElectricalFlyout extends StatelessWidget {
           const SizedBox(height: 4),
           ListenableBuilder(
             listenable: controller.docStore,
-            builder: (_, _) => Row(
+            builder: (_, _) => Wrap(
+              spacing: 6,
+              runSpacing: 4,
               children: [
                 FilterChip(
                   visualDensity: VisualDensity.compact,
@@ -97,7 +100,6 @@ class ElectricalFlyout extends StatelessWidget {
                     controller.docStore.mutateAndBump();
                   },
                 ),
-                const SizedBox(width: 6),
                 FilterChip(
                   visualDensity: VisualDensity.compact,
                   label: const Text('Связи свет', style: TextStyle(fontSize: 10.5)),
@@ -105,6 +107,23 @@ class ElectricalFlyout extends StatelessWidget {
                   onSelected: (v) {
                     doc.layerSettings.showSwitchLinks = v;
                     controller.docStore.mutateAndBump();
+                  },
+                ),
+                ActionChip(
+                  visualDensity: VisualDensity.compact,
+                  avatar: const Icon(
+                    Icons.electric_bolt_rounded,
+                    size: 14,
+                    color: Color(0xFFF59E0B),
+                  ),
+                  label: const Text(
+                    'Калькулятор и щит',
+                    style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold),
+                  ),
+                  onPressed: () {
+                    controller.uiStore
+                        .setActiveDockFlyout(ActiveDockFlyout.none);
+                    showElectricalCalculatorDialog(context, controller);
                   },
                 ),
               ],

@@ -113,6 +113,7 @@ class LoadTemplateCommand extends CadCommand {
       ..clear()
       ..addAll(src.activeLightGroupIds);
     target.activeMoodboardId = src.activeMoodboardId;
+    target.electricalPanelConfig = src.electricalPanelConfig.clone();
     target.walls
       ..clear()
       ..addAll(src.walls.map((w) => w.clone()));

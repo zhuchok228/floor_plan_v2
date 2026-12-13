@@ -533,6 +533,8 @@ abstract final class SchemaMigrator {
         'activeLightGroupIds': existingSettings['activeLightGroupIds'],
       if (existingSettings['activeMoodboardId'] is String)
         'activeMoodboardId': existingSettings['activeMoodboardId'],
+      if (existingSettings['electricalPanel'] is Map)
+        'electricalPanel': existingSettings['electricalPanel'],
     };
   }
 

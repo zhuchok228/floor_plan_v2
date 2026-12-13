@@ -8,6 +8,7 @@ import 'custom_block.dart';
 import 'dimension_line.dart';
 import 'editor_enums.dart';
 import 'electrical_item.dart';
+import 'electrical_panel_config.dart';
 import 'engineering_item.dart';
 import 'interior_object.dart';
 import 'project_snapshot.dart';
@@ -35,6 +36,7 @@ class ProjectDocument {
   final Set<String> activeLightGroupIds;
   bool lightGroupFilterActive;
   String? activeMoodboardId;
+  ElectricalPanelConfig electricalPanelConfig;
 
   final List<Wall> walls;
   final List<RoomZone> zones;
@@ -64,6 +66,7 @@ class ProjectDocument {
     Set<String>? activeLightGroupIds,
     this.lightGroupFilterActive = false,
     this.activeMoodboardId,
+    ElectricalPanelConfig? electricalPanelConfig,
     List<Wall>? walls,
     List<RoomZone>? zones,
     List<WallOpening>? openings,
@@ -84,6 +87,8 @@ class ProjectDocument {
         layerSettings = layerSettings ?? LayerVisibilitySettings(),
         sunTimeHours = sunTimeHours.clamp(7.0, 22.0),
         activeLightGroupIds = activeLightGroupIds ?? <String>{},
+        electricalPanelConfig =
+            electricalPanelConfig ?? ElectricalPanelConfig(),
         walls = walls ?? [],
         zones = zones ?? [],
         openings = openings ?? [],
@@ -216,6 +221,7 @@ class ProjectDocument {
         activeLightGroupIds: Set<String>.from(activeLightGroupIds),
         lightGroupFilterActive: lightGroupFilterActive,
         activeMoodboardId: activeMoodboardId,
+        electricalPanelConfig: electricalPanelConfig.clone(),
         walls: walls.map((w) => w.clone()).toList(),
         zones: zones.map((z) => z.clone()).toList(),
         openings: openings.map((o) => o.clone()).toList(),
@@ -256,6 +262,7 @@ class ProjectDocument {
             'activeLightGroupIds': activeLightGroupIds.toList(),
           if (activeMoodboardId != null)
             'activeMoodboardId': activeMoodboardId,
+          'electricalPanel': electricalPanelConfig.toJson(),
         },
         if (underlay != null) 'underlay': underlay!.toJson(),
         'walls': walls.map((w) => w.toJson()).toList(),

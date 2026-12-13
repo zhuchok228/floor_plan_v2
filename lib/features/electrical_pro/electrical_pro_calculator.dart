@@ -1,9 +1,11 @@
 import 'dart:math' as math;
 
+import '../../core/geometry/polygon_ops.dart';
 import '../../core/geometry/segment_ops.dart';
 import '../../core/geometry/vec2.dart';
 import '../../domain/models/editor_enums.dart';
 import '../../domain/models/electrical_item.dart';
+import '../../domain/models/electrical_panel_config.dart';
 import '../../domain/models/project_document.dart';
 
 class ElectricalCircuitPreset {
@@ -617,4 +619,962 @@ abstract final class ElectricalProCalculator {
       rows: rows,
     );
   }
+
+  // ── Detailed 1-Phase 230V Load & Visual DIN Panel Calculator ───────────────
+
+  static int maxBreakerForGauge(String gauge) => switch (gauge) {
+        '3×1.5' => 10,
+        '3×2.5' => 16,
+        '3×4' => 25,
+        '3×6' => 32,
+        '3×10' => 40,
+        _ => 16,
+      };
+
+  static double sectionMm2ForGauge(String gauge) => switch (gauge) {
+        '3×1.5' => 1.5,
+        '3×2.5' => 2.5,
+        '3×4' => 4.0,
+        '3×6' => 6.0,
+        '3×10' => 10.0,
+        _ => 2.5,
+      };
+
+  static ({int breakerAmps, String cableGauge}) recommendSpecForWatts(
+    double watts, {
+    bool isLighting = false,
+  }) {
+    if (isLighting && watts <= 2000.0) {
+      return (breakerAmps: 10, cableGauge: '3×1.5');
+    }
+    if (watts <= 3520.0) {
+      return (breakerAmps: 16, cableGauge: '3×2.5');
+    }
+    if (watts <= 5500.0) {
+      return (breakerAmps: 25, cableGauge: '3×4');
+    }
+    if (watts <= 7360.0) {
+      return (breakerAmps: 32, cableGauge: '3×6');
+    }
+    return (breakerAmps: 40, cableGauge: '3×10');
+  }
+
+  static ElectricalLoadReport calculateDetailedLoad(ProjectDocument doc) {
+    const double voltageV = 230.0;
+    const double rhoCopper = 0.0175;
+
+    final panel = findPanelOrigin(doc);
+    final cfg = doc.electricalPanelConfig;
+    final activeItems = doc.electricalItems
+        .where((e) => e.subType != 'electrical_panel')
+        .toList();
+    final sockets = activeItems
+        .where((e) => e.type == ElectricalType.socket)
+        .toList();
+    final lights = activeItems
+        .where((e) => e.type == ElectricalType.light)
+        .toList();
+
+    final wallH = doc.wallHeightMeters.clamp(1.8, 6.0);
+    final panelRiseM = math.max(0.0, wallH - panelHeightMm / 1000.0);
+
+    double itemRunMeters(ElectricalItem item) {
+      final ceilingRunM =
+          ((item.position.x - panel.origin.x).abs() +
+                  (item.position.y - panel.origin.y).abs()) /
+              100.0;
+      final dropM = math.max(0.0, wallH - item.heightFromFloorMm / 1000.0);
+      return ceilingRunM + dropM;
+    }
+
+    final claimedIds = <String>{};
+    final rawGroups = <({
+      String id,
+      String code,
+      String name,
+      bool isCustom,
+      bool isLighting,
+      bool isUninterruptible,
+      bool isWetZone,
+      bool isRcbo,
+      int rcdMa,
+      int breakerAmps,
+      String breakerCurve,
+      String cableGauge,
+      double manualWatts,
+      List<ElectricalItem> items,
+    })>[];
+
+    // 1. Custom / user-edited groups claim assigned items first
+    for (final cg in cfg.customGroups) {
+      final matched = activeItems
+          .where(
+            (e) =>
+                cg.assignedItemIds.contains(e.id) ||
+                (e.circuitGroupId?.trim() == cg.code && cg.code.isNotEmpty),
+          )
+          .toList();
+      for (final m in matched) {
+        claimedIds.add(m.id);
+      }
+      rawGroups.add((
+        id: cg.id,
+        code: cg.code,
+        name: cg.name,
+        isCustom: true,
+        isLighting: cg.cableGauge == '3×1.5' &&
+            matched.every((e) => e.type != ElectricalType.socket),
+        isUninterruptible: cg.isUninterruptible,
+        isWetZone: cg.isWetZone,
+        isRcbo: cg.isRcbo,
+        rcdMa: cg.rcdMa,
+        breakerAmps: cg.breakerAmps,
+        breakerCurve: cg.breakerCurve,
+        cableGauge: cg.cableGauge,
+        manualWatts: cg.manualPowerWatts,
+        items: matched,
+      ));
+    }
+
+    int nextAutoIdx = 1;
+    String nextAutoCode() => 'Л${nextAutoIdx++}';
+
+    // 2. Remaining sockets -> dedicated lines, uninterruptible 24/7, wet zone, or room groups
+    final regularByRoom = <String, List<ElectricalItem>>{};
+    final uninterruptibleSockets = <ElectricalItem>[];
+    final wetSockets = <ElectricalItem>[];
+
+    for (final s in sockets) {
+      if (claimedIds.contains(s.id)) continue;
+      final w = s.totalPowerWatts;
+      final isDedicated = w >= 2000.0 ||
+          s.consumers.any((c) => c.requiresDedicatedLine) ||
+          s.subType == 'socket_power';
+
+      if (isDedicated) {
+        final primaryName = s.consumers.isNotEmpty
+            ? s.consumers.map((c) => c.name).join(' + ')
+            : (s.groupLabel.isNotEmpty ? s.groupLabel : s.name);
+        final effW = w > 0
+            ? w
+            : (s.subType == 'socket_power' ? 5000.0 : 2200.0);
+        final spec = recommendSpecForWatts(effW);
+        final isWet = s.subType == 'socket_ip44' || s.hasWetConsumer;
+        final isUnint = cfg.hasMasterSwitch && s.hasUninterruptibleConsumer;
+        rawGroups.add((
+          id: 'auto_${s.id}',
+          code: nextAutoCode(),
+          name: primaryName,
+          isCustom: false,
+          isLighting: false,
+          isUninterruptible: isUnint,
+          isWetZone: isWet,
+          isRcbo: isWet || effW >= 3500.0,
+          rcdMa: isWet ? 10 : 30,
+          breakerAmps: spec.breakerAmps,
+          breakerCurve: 'C',
+          cableGauge: spec.cableGauge,
+          manualWatts: w > 0 ? 0.0 : effW,
+          items: [s],
+        ));
+        claimedIds.add(s.id);
+      } else if (cfg.hasMasterSwitch && s.hasUninterruptibleConsumer) {
+        uninterruptibleSockets.add(s);
+        claimedIds.add(s.id);
+      } else if (s.subType == 'socket_ip44' || s.hasWetConsumer) {
+        wetSockets.add(s);
+        claimedIds.add(s.id);
+      } else {
+        String roomName = 'Общие';
+        for (final z in doc.zones) {
+          if (z.effectiveFloorPolygon.length >= 3 &&
+              PolygonOps.pointInPolygon(s.position, z.effectiveFloorPolygon)) {
+            roomName = z.name;
+            break;
+          }
+        }
+        regularByRoom.putIfAbsent(roomName, () => []).add(s);
+        claimedIds.add(s.id);
+      }
+    }
+
+    if (uninterruptibleSockets.isNotEmpty) {
+      final sumW = uninterruptibleSockets.fold(
+        0.0,
+        (acc, e) => acc + (e.totalPowerWatts > 0 ? e.totalPowerWatts : 150.0),
+      );
+      final spec = recommendSpecForWatts(sumW);
+      rawGroups.add((
+        id: 'auto_unint_247',
+        code: nextAutoCode(),
+        name: 'Неотключаемая линия (24/7)',
+        isCustom: false,
+        isLighting: false,
+        isUninterruptible: true,
+        isWetZone: uninterruptibleSockets.any((e) => e.hasWetConsumer),
+        isRcbo: true,
+        rcdMa: 30,
+        breakerAmps: spec.breakerAmps,
+        breakerCurve: 'C',
+        cableGauge: spec.cableGauge,
+        manualWatts: 0.0,
+        items: uninterruptibleSockets,
+      ));
+    }
+
+    if (wetSockets.isNotEmpty) {
+      final sumW = wetSockets.fold(
+        0.0,
+        (acc, e) => acc + (e.totalPowerWatts > 0 ? e.totalPowerWatts : 500.0),
+      );
+      final spec = recommendSpecForWatts(sumW);
+      rawGroups.add((
+        id: 'auto_wet',
+        code: nextAutoCode(),
+        name: 'Розетки — Влажная зона',
+        isCustom: false,
+        isLighting: false,
+        isUninterruptible: false,
+        isWetZone: true,
+        isRcbo: true,
+        rcdMa: 10,
+        breakerAmps: spec.breakerAmps,
+        breakerCurve: 'C',
+        cableGauge: spec.cableGauge,
+        manualWatts: 0.0,
+        items: wetSockets,
+      ));
+    }
+
+    // Pack regular sockets per room into <= 3500W lines
+    for (final entry in regularByRoom.entries) {
+      final room = entry.key;
+      final roomSockets = entry.value;
+      final chunks = <List<ElectricalItem>>[];
+      var currentChunk = <ElectricalItem>[];
+      double currentW = 0.0;
+
+      for (final s in roomSockets) {
+        final w = s.totalPowerWatts > 0 ? s.totalPowerWatts : 300.0;
+        if (currentChunk.isNotEmpty && currentW + w > 3500.0) {
+          chunks.add(currentChunk);
+          currentChunk = [s];
+          currentW = w;
+        } else {
+          currentChunk.add(s);
+          currentW += w;
+        }
+      }
+      if (currentChunk.isNotEmpty) chunks.add(currentChunk);
+
+      for (int i = 0; i < chunks.length; i++) {
+        final chunk = chunks[i];
+        final suffix = chunks.length > 1 ? ' (${i + 1})' : '';
+        rawGroups.add((
+          id: 'auto_room_${room}_$i',
+          code: nextAutoCode(),
+          name: 'Розетки — $room$suffix',
+          isCustom: false,
+          isLighting: false,
+          isUninterruptible: false,
+          isWetZone: false,
+          isRcbo: false,
+          rcdMa: 30,
+          breakerAmps: 16,
+          breakerCurve: 'C',
+          cableGauge: '3×2.5',
+          manualWatts: 0.0,
+          items: chunk,
+        ));
+      }
+    }
+
+    // 3. Remaining lights -> 1 or 2 lighting lines
+    final remainingLights =
+        lights.where((l) => !claimedIds.contains(l.id)).toList();
+    if (remainingLights.isNotEmpty) {
+      if (remainingLights.length >= 6) {
+        final mid = (remainingLights.length / 2).ceil();
+        final g1 = remainingLights.sublist(0, mid);
+        final g2 = remainingLights.sublist(mid);
+        rawGroups.add((
+          id: 'auto_light_1',
+          code: nextAutoCode(),
+          name: 'Освещение — Группа 1',
+          isCustom: false,
+          isLighting: true,
+          isUninterruptible: false,
+          isWetZone: false,
+          isRcbo: false,
+          rcdMa: 30,
+          breakerAmps: 10,
+          breakerCurve: 'B',
+          cableGauge: '3×1.5',
+          manualWatts: 0.0,
+          items: g1,
+        ));
+        rawGroups.add((
+          id: 'auto_light_2',
+          code: nextAutoCode(),
+          name: 'Освещение — Группа 2',
+          isCustom: false,
+          isLighting: true,
+          isUninterruptible: false,
+          isWetZone: false,
+          isRcbo: false,
+          rcdMa: 30,
+          breakerAmps: 10,
+          breakerCurve: 'B',
+          cableGauge: '3×1.5',
+          manualWatts: 0.0,
+          items: g2,
+        ));
+      } else {
+        rawGroups.add((
+          id: 'auto_light_1',
+          code: nextAutoCode(),
+          name: 'Освещение',
+          isCustom: false,
+          isLighting: true,
+          isUninterruptible: false,
+          isWetZone: false,
+          isRcbo: false,
+          rcdMa: 30,
+          breakerAmps: 10,
+          breakerCurve: 'B',
+          cableGauge: '3×1.5',
+          manualWatts: 0.0,
+          items: remainingLights,
+        ));
+      }
+    }
+
+    // 4. Compute electrical metrics & cable lengths per line
+    final lines = <ElectricalCircuitLineReport>[];
+    final alerts = <ElectricalValidationAlert>[];
+
+    double c15 = 0.0, c25 = 0.0, c4 = 0.0, c6 = 0.0, c10 = 0.0;
+    double chasingM = 0.0;
+    double totalInstalledW = 0.0;
+
+    if (!panel.explicit && activeItems.isNotEmpty) {
+      alerts.add(const ElectricalValidationAlert(
+        level: ElectricalAlertLevel.info,
+        title: 'Щиток не размещён на плане',
+        message:
+            'Длины кабелей и падение напряжения ΔU% рассчитаны от входной двери. Установите «Электрощиток (DIN)» на план для точной трассировки.',
+      ));
+    }
+
+    // Per-socket > 3520W check on standard 16A sockets
+    for (final s in sockets) {
+      if (s.subType != 'socket_power' && s.totalPowerWatts > 3520.0) {
+        alerts.add(ElectricalValidationAlert(
+          level: ElectricalAlertLevel.danger,
+          title: 'Перегруз розетки «${s.name}»',
+          message:
+              'Подключено ${s.totalPowerWatts.round()} Вт (> 3520 Вт / 16 А для бытовой розетки). Разделите приборы по разным точкам или смените на силовую.',
+        ));
+      }
+    }
+
+    for (final g in rawGroups) {
+      double lineWatts = g.manualWatts;
+      double weightedCosPhiSum = g.manualWatts * 0.95;
+      final consumerLabels = <String>[];
+      double lineLengthRaw = g.items.isNotEmpty ? panelRiseM : 0.0;
+      double maxSingleRun = 0.0;
+
+      for (final item in g.items) {
+        final run = itemRunMeters(item);
+        lineLengthRaw += run;
+        if (run > maxSingleRun) maxSingleRun = run;
+        if (item.type != ElectricalType.light) {
+          chasingM += math.max(0.0, wallH - item.heightFromFloorMm / 1000.0);
+        }
+
+        if (item.consumers.isNotEmpty) {
+          for (final c in item.consumers) {
+            lineWatts += c.powerWatts;
+            weightedCosPhiSum += c.powerWatts * c.cosPhi;
+            consumerLabels.add('${c.name} (${c.powerWatts.round()} Вт)');
+          }
+        } else if (g.manualWatts <= 0) {
+          final fallbackW = item.type == ElectricalType.light
+              ? 60.0
+              : (item.subType == 'socket_power' ? 5000.0 : 300.0);
+          lineWatts += fallbackW;
+          weightedCosPhiSum += fallbackW * 0.95;
+          consumerLabels.add(
+            item.type == ElectricalType.light
+                ? '${item.name} (~60 Вт)'
+                : '${item.name} (резерв ~${fallbackW.round()} Вт)',
+          );
+        } else {
+          consumerLabels.add(item.name);
+        }
+      }
+
+      if (g.items.isEmpty && g.manualWatts > 0) {
+        consumerLabels.add('Ручная нагрузка (${g.manualWatts.round()} Вт)');
+      }
+      if (g.items.isNotEmpty) {
+        chasingM += panelRiseM;
+      }
+
+      final avgCosPhi =
+          lineWatts > 0 ? (weightedCosPhiSum / lineWatts).clamp(0.7, 1.0) : 0.95;
+      final designCurrentA = lineWatts / (voltageV * avgCosPhi);
+      final lineLengthWithReserve = lineLengthRaw * reserveMultiplier;
+
+      switch (g.cableGauge) {
+        case '3×1.5':
+          c15 += lineLengthWithReserve;
+          break;
+        case '3×4':
+          c4 += lineLengthWithReserve;
+          break;
+        case '3×6':
+          c6 += lineLengthWithReserve;
+          break;
+        case '3×10':
+          c10 += lineLengthWithReserve;
+          break;
+        default:
+          c25 += lineLengthWithReserve;
+          break;
+      }
+
+      final sectionMm2 = sectionMm2ForGauge(g.cableGauge);
+      final deltaUV =
+          (2.0 * rhoCopper * maxSingleRun * designCurrentA) / sectionMm2;
+      final dropPct = (deltaUV / voltageV) * 100.0;
+
+      final isOverloaded = designCurrentA > g.breakerAmps + 0.05;
+      final hasCableMismatch = g.breakerAmps > maxBreakerForGauge(g.cableGauge);
+      final hasDropWarn = dropPct > 3.0 && dropPct <= 5.0;
+      final hasDropDanger = dropPct > 5.0;
+
+      if (isOverloaded) {
+        alerts.add(ElectricalValidationAlert(
+          level: ElectricalAlertLevel.danger,
+          title: 'Перегрузка линии ${g.code} «${g.name}»',
+          message:
+              'Расчётный ток ${designCurrentA.toStringAsFixed(1)} А превышает номинал автомата ${g.breakerAmps} А. Разделите линию или увеличьте кабель и автомат.',
+        ));
+      }
+      if (hasCableMismatch) {
+        alerts.add(ElectricalValidationAlert(
+          level: ElectricalAlertLevel.danger,
+          title: 'Нарушение ПУЭ на линии ${g.code}',
+          message:
+              'Автомат ${g.breakerAmps} А не защищает кабель ${g.cableGauge} (максимум ${maxBreakerForGauge(g.cableGauge)} А).',
+        ));
+      }
+      if (g.isWetZone && g.rcdMa == 0) {
+        alerts.add(ElectricalValidationAlert(
+          level: ElectricalAlertLevel.danger,
+          title: 'Нет УЗО во влажной зоне (${g.code})',
+          message:
+              'По ПУЭ / СП 256 для влажных зон обязательно УЗО или дифавтомат (10 или 30 мА).',
+        ));
+      }
+      if (hasDropDanger) {
+        alerts.add(ElectricalValidationAlert(
+          level: ElectricalAlertLevel.danger,
+          title: 'Большое падение напряжения на ${g.code} (${dropPct.toStringAsFixed(1)}%)',
+          message:
+              'При длине трассы ${maxSingleRun.toStringAsFixed(1)} м потеря > 5%. Увеличьте сечение кабеля.',
+        ));
+      } else if (hasDropWarn) {
+        alerts.add(ElectricalValidationAlert(
+          level: ElectricalAlertLevel.warning,
+          title: 'Падение напряжения на ${g.code}: ${dropPct.toStringAsFixed(1)}%',
+          message:
+              'Рекомендуемая потеря для освещения/розеток — до 3%. Рассмотрите кабель на ступень толще.',
+        ));
+      }
+
+      totalInstalledW += lineWatts;
+
+      lines.add(ElectricalCircuitLineReport(
+        id: g.id,
+        code: g.code,
+        name: g.name,
+        isCustom: g.isCustom,
+        isLighting: g.isLighting,
+        isUninterruptible: g.isUninterruptible,
+        isWetZone: g.isWetZone,
+        isRcbo: g.isRcbo,
+        rcdMa: g.rcdMa,
+        itemIds: g.items.map((e) => e.id).toList(),
+        consumerSummary: consumerLabels,
+        totalWatts: lineWatts,
+        designCurrentA: designCurrentA,
+        breakerAmps: g.breakerAmps,
+        breakerCurve: g.breakerCurve,
+        cableGauge: g.cableGauge,
+        cableLengthM: lineLengthWithReserve,
+        voltageDropPercent: dropPct,
+        isOverloaded: isOverloaded,
+        hasCableMismatch: hasCableMismatch,
+        hasVoltageDropWarning: hasDropWarn,
+        hasVoltageDropDanger: hasDropDanger,
+      ));
+    }
+
+    final installedKw = totalInstalledW / 1000.0;
+    final demandK = cfg.demandFactor.clamp(0.4, 1.0);
+    final calculatedKw = installedKw * demandK;
+    final calculatedCurrentA = (calculatedKw * 1000.0) / voltageV;
+    final inputLimitKw = (cfg.inputBreakerAmps * voltageV) / 1000.0;
+
+    if (calculatedKw > inputLimitKw + 0.05) {
+      alerts.add(ElectricalValidationAlert(
+        level: ElectricalAlertLevel.danger,
+        title: 'Превышена мощность вводного автомата',
+        message:
+            'Расчётная нагрузка ${calculatedKw.toStringAsFixed(1)} кВт (с Кс=${demandK.toStringAsFixed(2)}) больше лимита ввода ${inputLimitKw.toStringAsFixed(1)} кВт (${cfg.inputBreakerAmps} А).',
+      ));
+    }
+
+    // 5. Build visual DIN rail module list
+    final modules = <DinModuleTile>[
+      DinModuleTile(
+        code: 'QF0',
+        shortLabel: 'Ввод',
+        subLabel: '2P C${cfg.inputBreakerAmps}',
+        modules: 2,
+        colorArgb: 0xFFDC2626,
+      ),
+    ];
+
+    if (cfg.hasVoltageRelay) {
+      final rnAmps = cfg.inputBreakerAmps >= 50 ? 63 : 50;
+      modules.add(DinModuleTile(
+        code: 'РН',
+        shortLabel: 'Реле U',
+        subLabel: '$rnAmps А',
+        modules: 2,
+        colorArgb: 0xFFF59E0B,
+      ));
+    }
+
+    final unintLines = lines.where((l) => l.isUninterruptible).toList();
+    final normalLines = lines.where((l) => !l.isUninterruptible).toList();
+
+    // Uninterruptible 24/7 section goes BEFORE Master Switch!
+    if (cfg.hasMasterSwitch && unintLines.isNotEmpty) {
+      final unintNonRcbo = unintLines.where((l) => !l.isRcbo && l.rcdMa > 0).toList();
+      if (unintNonRcbo.isNotEmpty) {
+        modules.add(const DinModuleTile(
+          code: 'УЗО-24',
+          shortLabel: 'УЗО 24/7',
+          subLabel: '40А/30мА',
+          modules: 2,
+          colorArgb: 0xFF10B981,
+          isUninterruptible: true,
+        ));
+      }
+      for (final l in unintLines) {
+        if (l.isRcbo) {
+          modules.add(DinModuleTile(
+            code: l.code,
+            shortLabel: 'Диф 24/7',
+            subLabel: '${l.breakerCurve}${l.breakerAmps}/${l.rcdMa}',
+            modules: 2,
+            colorArgb: 0xFF059669,
+            isUninterruptible: true,
+          ));
+        } else {
+          modules.add(DinModuleTile(
+            code: l.code,
+            shortLabel: '24/7',
+            subLabel: '${l.breakerCurve}${l.breakerAmps}',
+            modules: 1,
+            colorArgb: 0xFF10B981,
+            isUninterruptible: true,
+          ));
+        }
+      }
+    }
+
+    if (cfg.hasMasterSwitch) {
+      modules.add(DinModuleTile(
+        code: 'QS',
+        shortLabel: 'Мастер',
+        subLabel: 'ВН ${math.max(40, cfg.inputBreakerAmps)}А',
+        modules: 2,
+        colorArgb: 0xFF6366F1,
+      ));
+    }
+
+    // Disconnectable lines (RCBOs + group RCDs with <=5 breakers per RCD)
+    final discLines = cfg.hasMasterSwitch ? normalLines : lines;
+    final rcboLines = discLines.where((l) => l.isRcbo).toList();
+    final standardRcdLines =
+        discLines.where((l) => !l.isRcbo && l.rcdMa > 0).toList();
+    final directLines =
+        discLines.where((l) => !l.isRcbo && l.rcdMa == 0).toList();
+
+    for (final l in rcboLines) {
+      modules.add(DinModuleTile(
+        code: l.code,
+        shortLabel: l.isWetZone ? 'Диф влаж' : 'Дифавт',
+        subLabel: '${l.breakerCurve}${l.breakerAmps}/${l.rcdMa}',
+        modules: 2,
+        colorArgb: l.isWetZone ? 0xFF06B6D4 : 0xFFEA580C,
+      ));
+    }
+
+    const int maxBreakersPerRcd = 5;
+    int rcdGroupIdx = 1;
+    for (int i = 0; i < standardRcdLines.length; i += maxBreakersPerRcd) {
+      final chunk = standardRcdLines.sublist(
+        i,
+        math.min(i + maxBreakersPerRcd, standardRcdLines.length),
+      );
+      modules.add(DinModuleTile(
+        code: 'УЗО$rcdGroupIdx',
+        shortLabel: 'УЗО гр.$rcdGroupIdx',
+        subLabel: '40А/30мА',
+        modules: 2,
+        colorArgb: 0xFF0EA5E9,
+      ));
+      rcdGroupIdx++;
+      for (final l in chunk) {
+        modules.add(DinModuleTile(
+          code: l.code,
+          shortLabel: l.isLighting ? 'Свет' : 'Роз.',
+          subLabel: '${l.breakerCurve}${l.breakerAmps}',
+          modules: 1,
+          colorArgb: l.isLighting ? 0xFFF59E0B : 0xFF3B82F6,
+        ));
+      }
+    }
+
+    for (final l in directLines) {
+      modules.add(DinModuleTile(
+        code: l.code,
+        shortLabel: l.isLighting ? 'Свет' : 'Линия',
+        subLabel: '${l.breakerCurve}${l.breakerAmps}',
+        modules: 1,
+        colorArgb: l.isLighting ? 0xFFF59E0B : 0xFF64748B,
+      ));
+    }
+
+    final usedModules = modules.fold(0, (sum, m) => sum + m.modules);
+    final minWithReserve = (usedModules * 1.25).ceil();
+    const tiers = [12, 18, 24, 36, 48, 54, 72];
+    int enclosureModules = 72;
+    for (final t in tiers) {
+      if (t >= minWithReserve) {
+        enclosureModules = t;
+        break;
+      }
+    }
+    final reserveModules = math.max(0, enclosureModules - usedModules);
+
+    // Slice modules into visual DIN rails of cfg.modulesPerRow (12 or 18)
+    final rowCap = cfg.modulesPerRow == 18 ? 18 : 12;
+    final rails = <DinRailVisualRow>[];
+    var curRowTiles = <DinModuleTile>[];
+    var curRowUsed = 0;
+    int railNumber = 1;
+
+    for (final m in modules) {
+      if (curRowUsed + m.modules > rowCap && curRowTiles.isNotEmpty) {
+        while (curRowUsed < rowCap) {
+          curRowTiles.add(const DinModuleTile(
+            code: '',
+            shortLabel: 'Резерв',
+            subLabel: '1 мод',
+            modules: 1,
+            colorArgb: 0xFF475569,
+            isReserve: true,
+          ));
+          curRowUsed++;
+        }
+        rails.add(DinRailVisualRow(
+          railIndex: railNumber++,
+          capacityModules: rowCap,
+          tiles: curRowTiles,
+        ));
+        curRowTiles = [];
+        curRowUsed = 0;
+      }
+      curRowTiles.add(m);
+      curRowUsed += m.modules;
+    }
+
+    // Pad current rail & add remaining reserve rails up to enclosureModules
+    final totalRailsNeeded = math.max(1, (enclosureModules / rowCap).ceil());
+    while (rails.length < totalRailsNeeded) {
+      while (curRowUsed < rowCap) {
+        curRowTiles.add(const DinModuleTile(
+          code: '',
+          shortLabel: 'Резерв',
+          subLabel: '1 мод',
+          modules: 1,
+          colorArgb: 0xFF475569,
+          isReserve: true,
+        ));
+        curRowUsed++;
+      }
+      rails.add(DinRailVisualRow(
+        railIndex: railNumber++,
+        capacityModules: rowCap,
+        tiles: curRowTiles,
+      ));
+      curRowTiles = [];
+      curRowUsed = 0;
+    }
+
+    // 6. Build aggregated BOM
+    final bom = <ElectricalBomItem>[
+      ElectricalBomItem(
+        category: 'Щит и шины',
+        title: 'Корпус электрощита (встраиваемый / накладной)',
+        spec: '$enclosureModules модулей (ряд по $rowCap мод.)',
+        quantity: 1,
+        unit: 'шт.',
+      ),
+      const ElectricalBomItem(
+        category: 'Щит и шины',
+        title: 'Шины N и PE на DIN-изоляторах',
+        spec: 'Комплект нулевой и заземляющей шин',
+        quantity: 1,
+        unit: 'компл.',
+      ),
+    ];
+
+    final moduleCounts = <String, ({String title, String spec, int count})>{};
+    for (final m in modules) {
+      if (m.isReserve) continue;
+      final key = '${m.shortLabel}|${m.subLabel}|${m.modules}';
+      final prev = moduleCounts[key];
+      moduleCounts[key] = (
+        title: m.code == 'QF0'
+            ? 'Вводной автоматический выключатель'
+            : (m.code == 'РН'
+                ? 'Реле контроля напряжения'
+                : (m.code == 'QS'
+                    ? 'Мастер-выключатель нагрузки (2P)'
+                    : (m.shortLabel.startsWith('УЗО')
+                        ? 'УЗО (тип A)'
+                        : (m.shortLabel.startsWith('Диф')
+                            ? 'Дифавтомат (тип A)'
+                            : 'Автоматический выключатель 1P')))),
+        spec: m.subLabel,
+        count: (prev?.count ?? 0) + 1,
+      );
+    }
+    for (final entry in moduleCounts.values) {
+      bom.add(ElectricalBomItem(
+        category: 'Модульная автоматика',
+        title: entry.title,
+        spec: entry.spec,
+        quantity: entry.count,
+        unit: 'шт.',
+      ));
+    }
+
+    var overall = ElectricalAlertLevel.info;
+    for (final a in alerts) {
+      if (a.level == ElectricalAlertLevel.danger) {
+        overall = ElectricalAlertLevel.danger;
+        break;
+      }
+      if (a.level == ElectricalAlertLevel.warning) {
+        overall = ElectricalAlertLevel.warning;
+      }
+    }
+
+    return ElectricalLoadReport(
+      panelConfig: cfg,
+      hasExplicitPanel: panel.explicit,
+      voltageV: voltageV,
+      installedPowerKw: installedKw,
+      calculatedPowerKw: calculatedKw,
+      calculatedCurrentA: calculatedCurrentA,
+      inputLimitKw: inputLimitKw,
+      lines: lines,
+      alerts: alerts,
+      overallLevel: overall,
+      dinRails: rails,
+      usedModules: usedModules,
+      enclosureModules: enclosureModules,
+      reserveModules: reserveModules,
+      cable3x15M: double.parse(c15.toStringAsFixed(1)),
+      cable3x25M: double.parse(c25.toStringAsFixed(1)),
+      cable3x4M: double.parse(c4.toStringAsFixed(1)),
+      cable3x6M: double.parse(c6.toStringAsFixed(1)),
+      cable3x10M: double.parse(c10.toStringAsFixed(1)),
+      chasingM: double.parse(chasingM.toStringAsFixed(1)),
+      backboxes: _computeBackboxBom(doc, activeItems),
+      bom: bom,
+    );
+  }
+}
+
+enum ElectricalAlertLevel { info, warning, danger }
+
+class ElectricalValidationAlert {
+  final ElectricalAlertLevel level;
+  final String title;
+  final String message;
+
+  const ElectricalValidationAlert({
+    required this.level,
+    required this.title,
+    required this.message,
+  });
+}
+
+class ElectricalCircuitLineReport {
+  final String id;
+  final String code;
+  final String name;
+  final bool isCustom;
+  final bool isLighting;
+  final bool isUninterruptible;
+  final bool isWetZone;
+  final bool isRcbo;
+  final int rcdMa;
+  final List<String> itemIds;
+  final List<String> consumerSummary;
+  final double totalWatts;
+  final double designCurrentA;
+  final int breakerAmps;
+  final String breakerCurve;
+  final String cableGauge;
+  final double cableLengthM;
+  final double voltageDropPercent;
+  final bool isOverloaded;
+  final bool hasCableMismatch;
+  final bool hasVoltageDropWarning;
+  final bool hasVoltageDropDanger;
+
+  const ElectricalCircuitLineReport({
+    required this.id,
+    required this.code,
+    required this.name,
+    required this.isCustom,
+    required this.isLighting,
+    required this.isUninterruptible,
+    required this.isWetZone,
+    required this.isRcbo,
+    required this.rcdMa,
+    required this.itemIds,
+    required this.consumerSummary,
+    required this.totalWatts,
+    required this.designCurrentA,
+    required this.breakerAmps,
+    required this.breakerCurve,
+    required this.cableGauge,
+    required this.cableLengthM,
+    required this.voltageDropPercent,
+    required this.isOverloaded,
+    required this.hasCableMismatch,
+    required this.hasVoltageDropWarning,
+    required this.hasVoltageDropDanger,
+  });
+}
+
+class DinModuleTile {
+  final String code;
+  final String shortLabel;
+  final String subLabel;
+  final int modules;
+  final int colorArgb;
+  final bool isReserve;
+  final bool isUninterruptible;
+
+  const DinModuleTile({
+    required this.code,
+    required this.shortLabel,
+    required this.subLabel,
+    required this.modules,
+    required this.colorArgb,
+    this.isReserve = false,
+    this.isUninterruptible = false,
+  });
+}
+
+class DinRailVisualRow {
+  final int railIndex;
+  final int capacityModules;
+  final List<DinModuleTile> tiles;
+
+  const DinRailVisualRow({
+    required this.railIndex,
+    required this.capacityModules,
+    required this.tiles,
+  });
+}
+
+class ElectricalBomItem {
+  final String category;
+  final String title;
+  final String spec;
+  final int quantity;
+  final String unit;
+
+  const ElectricalBomItem({
+    required this.category,
+    required this.title,
+    required this.spec,
+    required this.quantity,
+    required this.unit,
+  });
+}
+
+class ElectricalLoadReport {
+  final ElectricalPanelConfig panelConfig;
+  final bool hasExplicitPanel;
+  final double voltageV;
+  final double installedPowerKw;
+  final double calculatedPowerKw;
+  final double calculatedCurrentA;
+  final double inputLimitKw;
+  final List<ElectricalCircuitLineReport> lines;
+  final List<ElectricalValidationAlert> alerts;
+  final ElectricalAlertLevel overallLevel;
+  final List<DinRailVisualRow> dinRails;
+  final int usedModules;
+  final int enclosureModules;
+  final int reserveModules;
+  final double cable3x15M;
+  final double cable3x25M;
+  final double cable3x4M;
+  final double cable3x6M;
+  final double cable3x10M;
+  final double chasingM;
+  final BackboxBom backboxes;
+  final List<ElectricalBomItem> bom;
+
+  const ElectricalLoadReport({
+    required this.panelConfig,
+    required this.hasExplicitPanel,
+    required this.voltageV,
+    required this.installedPowerKw,
+    required this.calculatedPowerKw,
+    required this.calculatedCurrentA,
+    required this.inputLimitKw,
+    required this.lines,
+    required this.alerts,
+    required this.overallLevel,
+    required this.dinRails,
+    required this.usedModules,
+    required this.enclosureModules,
+    required this.reserveModules,
+    required this.cable3x15M,
+    required this.cable3x25M,
+    required this.cable3x4M,
+    required this.cable3x6M,
+    required this.cable3x10M,
+    required this.chasingM,
+    required this.backboxes,
+    required this.bom,
+  });
 }

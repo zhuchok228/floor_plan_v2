@@ -12,6 +12,7 @@ import '../../../domain/models/wall.dart';
 import '../../electrical_pro/electrical_pro_calculator.dart';
 import '../utils/cad_ui_helpers.dart';
 import 'dialog_controller_scope.dart';
+import 'electrical_calculator_dialog.dart';
 
 void toggleSwitchLightLink(
   AppController controller,
@@ -568,6 +569,9 @@ void showElectricalItemConfigDialog(
         isMm ? (binding.distCm * 10.0).roundToDouble() : (binding.distCm / 100.0);
   }
   bool tempShowLabel = item.showLabel;
+  bool showCustomConsumerForm = false;
+  bool customUnint = false;
+  bool customWet = false;
 
   showDialog(
     context: context,
@@ -580,11 +584,15 @@ void showElectricalItemConfigDialog(
               ? (isMm ? '${initialDist.round()}' : initialDist.toStringAsFixed(2))
               : '',
         ),
+        TextEditingController(),
+        TextEditingController(),
       ],
       builder: (ctx, ctrls) {
         final groupCtrl = ctrls[0];
         final heightCtrl = ctrls[1];
         final distCtrl = ctrls[2];
+        final customNameCtrl = ctrls[3];
+        final customWattsCtrl = ctrls[4];
         return StatefulBuilder(
           builder: (ctx, setDlgState) {
             final isDark = controller.uiStore.isDarkTheme;
@@ -745,6 +753,332 @@ void showElectricalItemConfigDialog(
                       },
                     ),
                     const SizedBox(height: 10),
+                    if (item.subType == 'electrical_panel') ...[
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFFF59E0B),
+                            foregroundColor: Colors.black,
+                          ),
+                          icon: const Icon(Icons.electric_bolt_rounded, size: 18),
+                          label: const Text(
+                            'Собрать щиток и рассчитать нагрузки',
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            showElectricalCalculatorDialog(context, controller);
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                    ] else if (item.type == ElectricalType.socket) ...[
+                      Builder(
+                        builder: (_) {
+                          final totalW = item.totalPowerWatts;
+                          final amps = totalW / 230.0;
+                          final isOver =
+                              item.subType != 'socket_power' && totalW > 3520.0;
+                          return Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: inputBg,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: isOver ? Colors.redAccent : inputBorder,
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      'Потребители (нагрузка):',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 12,
+                                        color: labelColor,
+                                      ),
+                                    ),
+                                    Text(
+                                      '${totalW.round()} Вт (${amps.toStringAsFixed(1)} А)',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 12,
+                                        color: isOver
+                                            ? Colors.redAccent
+                                            : const Color(0xFF0D99FF),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                if (isOver) ...[
+                                  const SizedBox(height: 4),
+                                  const Text(
+                                    'Превышен лимит обычной розетки 16 А (3520 Вт)!',
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      color: Colors.redAccent,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                                if (item.consumers.isNotEmpty) ...[
+                                  const SizedBox(height: 6),
+                                  Wrap(
+                                    spacing: 6,
+                                    runSpacing: 4,
+                                    children: [
+                                      for (final c in item.consumers)
+                                        InputChip(
+                                          visualDensity: VisualDensity.compact,
+                                          label: Text(
+                                            '${c.name} · ${c.powerWatts.round()} Вт${c.isUninterruptible ? " (24/7)" : ""}',
+                                            style:
+                                                const TextStyle(fontSize: 10.5),
+                                          ),
+                                          onDeleted: () {
+                                            final next = item.consumers
+                                                .where((x) => x.id != c.id)
+                                                .map((x) => x.clone())
+                                                .toList();
+                                            controller.docStore.execute(
+                                              UpdateElectricalCommand(
+                                                itemId: item.id,
+                                                consumers: next,
+                                              ),
+                                            );
+                                            setDlgState(() {});
+                                          },
+                                        ),
+                                    ],
+                                  ),
+                                ],
+                                const SizedBox(height: 8),
+                                DropdownButtonFormField<String>(
+                                  key: ValueKey(
+                                      'add_consumer_${item.id}_${item.consumers.length}_$showCustomConsumerForm'),
+                                  isExpanded: true,
+                                  initialValue: showCustomConsumerForm
+                                      ? '__custom__'
+                                      : null,
+                                  hint: Text(
+                                    '+ Добавить прибор к розетке...',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: subTextColor,
+                                    ),
+                                  ),
+                                  dropdownColor: isDark
+                                      ? const Color(0xFF1E293B)
+                                      : Colors.white,
+                                  decoration: InputDecoration(
+                                    isDense: true,
+                                    filled: true,
+                                    fillColor: isDark
+                                        ? const Color(0xFF1E293B)
+                                        : Colors.white,
+                                    contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 8,
+                                    ),
+                                    border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(8),
+                                      borderSide:
+                                          BorderSide(color: inputBorder),
+                                    ),
+                                  ),
+                                  items: [
+                                    for (final p in kElectricalConsumerPresets)
+                                      DropdownMenuItem<String>(
+                                        value: p.id,
+                                        child: Text(
+                                          '${p.name} (${p.powerWatts.round()} Вт)',
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: textColor,
+                                          ),
+                                        ),
+                                      ),
+                                    const DropdownMenuItem<String>(
+                                      value: '__custom__',
+                                      child: Text(
+                                        '+ Другое (ввести вручную)...',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.bold,
+                                          color: Color(0xFF0D99FF),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                  onChanged: (val) {
+                                    if (val == null) return;
+                                    if (val == '__custom__') {
+                                      setDlgState(
+                                        () => showCustomConsumerForm = true,
+                                      );
+                                      return;
+                                    }
+                                    final preset = kElectricalConsumerPresets
+                                        .where((p) => p.id == val)
+                                        .firstOrNull;
+                                    if (preset == null) return;
+                                    final next = [
+                                      ...item.consumers.map((x) => x.clone()),
+                                      ElectricalConsumer(
+                                        name: preset.name,
+                                        powerWatts: preset.powerWatts,
+                                        cosPhi: preset.cosPhi,
+                                        requiresDedicatedLine:
+                                            preset.requiresDedicatedLine,
+                                        isWetZone: preset.isWetZone,
+                                        isUninterruptible:
+                                            preset.isUninterruptible,
+                                      ),
+                                    ];
+                                    controller.docStore.execute(
+                                      UpdateElectricalCommand(
+                                        itemId: item.id,
+                                        consumers: next,
+                                      ),
+                                    );
+                                    setDlgState(() {
+                                      showCustomConsumerForm = false;
+                                    });
+                                  },
+                                ),
+                                if (showCustomConsumerForm) ...[
+                                  const SizedBox(height: 8),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        flex: 3,
+                                        child: TextField(
+                                          controller: customNameCtrl,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: textColor,
+                                          ),
+                                          decoration: const InputDecoration(
+                                            labelText: 'Название прибора',
+                                            isDense: true,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Expanded(
+                                        flex: 2,
+                                        child: TextField(
+                                          controller: customWattsCtrl,
+                                          keyboardType: TextInputType.number,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: textColor,
+                                          ),
+                                          decoration: const InputDecoration(
+                                            labelText: 'Мощность (Вт)',
+                                            isDense: true,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Wrap(
+                                    spacing: 8,
+                                    children: [
+                                      FilterChip(
+                                        visualDensity: VisualDensity.compact,
+                                        label: const Text(
+                                          'Неотключаемая (24/7)',
+                                          style: TextStyle(fontSize: 10.5),
+                                        ),
+                                        selected: customUnint,
+                                        onSelected: (v) => setDlgState(
+                                            () => customUnint = v),
+                                      ),
+                                      FilterChip(
+                                        visualDensity: VisualDensity.compact,
+                                        label: const Text(
+                                          'Влажная зона',
+                                          style: TextStyle(fontSize: 10.5),
+                                        ),
+                                        selected: customWet,
+                                        onSelected: (v) =>
+                                            setDlgState(() => customWet = v),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.end,
+                                    children: [
+                                      TextButton(
+                                        onPressed: () => setDlgState(() {
+                                          showCustomConsumerForm = false;
+                                        }),
+                                        child: const Text('Скрыть'),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      FilledButton(
+                                        onPressed: () {
+                                          final cName =
+                                              customNameCtrl.text.trim();
+                                          final cWatts = double.tryParse(
+                                            customWattsCtrl.text
+                                                .replaceAll(',', '.')
+                                                .trim(),
+                                          );
+                                          if (cName.isEmpty ||
+                                              cWatts == null ||
+                                              cWatts <= 0) {
+                                            return;
+                                          }
+                                          final next = [
+                                            ...item.consumers
+                                                .map((x) => x.clone()),
+                                            ElectricalConsumer(
+                                              name: cName,
+                                              powerWatts: cWatts,
+                                              requiresDedicatedLine:
+                                                  cWatts >= 2000.0,
+                                              isWetZone: customWet,
+                                              isUninterruptible: customUnint,
+                                            ),
+                                          ];
+                                          controller.docStore.execute(
+                                            UpdateElectricalCommand(
+                                              itemId: item.id,
+                                              consumers: next,
+                                            ),
+                                          );
+                                          customNameCtrl.clear();
+                                          customWattsCtrl.clear();
+                                          setDlgState(() {
+                                            showCustomConsumerForm = false;
+                                            customUnint = false;
+                                            customWet = false;
+                                          });
+                                        },
+                                        child: const Text('Добавить прибор'),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 10),
+                    ],
                     Text(
                       'Группа автомата (Щит DIN / Кабель):',
                       style: TextStyle(

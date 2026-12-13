@@ -6,6 +6,7 @@ import '../../domain/models/custom_block.dart';
 import '../../domain/models/dimension_line.dart';
 import '../../domain/models/editor_enums.dart';
 import '../../domain/models/electrical_item.dart';
+import '../../domain/models/electrical_panel_config.dart';
 import '../../domain/models/engineering_item.dart';
 import '../../domain/models/interior_object.dart';
 import '../../domain/models/project_document.dart';
@@ -152,6 +153,11 @@ abstract final class ProjectSerializer {
               .map((e) => e.toString())
               .toSet();
       final activeMoodboardId = settings['activeMoodboardId'] as String?;
+      final electricalPanelConfig = settings['electricalPanel'] is Map
+          ? ElectricalPanelConfig.fromJson(
+              Map<String, dynamic>.from(settings['electricalPanel'] as Map),
+            )
+          : ElectricalPanelConfig();
 
       final doc = ProjectDocument(
         schemaVersion: SchemaMigrator.currentSchemaVersion,
@@ -168,6 +174,7 @@ abstract final class ProjectSerializer {
         activeLightGroupIds: activeLightGroupIds,
         lightGroupFilterActive: lightGroupFilterActive,
         activeMoodboardId: activeMoodboardId,
+        electricalPanelConfig: electricalPanelConfig,
         walls: walls,
         zones: zones,
         openings: openings,

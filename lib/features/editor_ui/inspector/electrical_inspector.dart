@@ -9,6 +9,7 @@ import '../../../domain/commands/electrical_commands.dart';
 import '../../../domain/models/editor_enums.dart';
 import '../../../domain/models/electrical_item.dart';
 import '../../electrical_pro/electrical_pro_calculator.dart';
+import '../dialogs/electrical_calculator_dialog.dart';
 import '../dialogs/electrical_dialogs.dart';
 import '../utils/cad_ui_helpers.dart';
 
@@ -260,6 +261,134 @@ class ElectricalInspectorContent extends StatelessWidget {
             ),
           ),
         const SizedBox(height: 10),
+        if (item.subType == 'electrical_panel') ...[
+          Builder(
+            builder: (_) {
+              final load = ElectricalProCalculator.calculateDetailedLoad(doc);
+              return Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? const Color(0xFF28282D)
+                      : const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: const Color(0xFFF59E0B).withValues(alpha: 0.45),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    buildAdaptiveKvRow(
+                      label: 'Расчётная нагрузка:',
+                      value:
+                          '${load.calculatedPowerKw.toStringAsFixed(1)} кВт (${load.calculatedCurrentA.toStringAsFixed(1)} А)',
+                    ),
+                    buildAdaptiveKvRow(
+                      label: 'Щит DIN:',
+                      value:
+                          '${load.enclosureModules} мод. (занято ${load.usedModules})',
+                    ),
+                    const SizedBox(height: 6),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFFF59E0B),
+                          foregroundColor: Colors.black,
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                        ),
+                        onPressed: () => showElectricalCalculatorDialog(
+                            context, controller),
+                        icon: const Icon(Icons.electric_bolt_rounded, size: 16),
+                        label: const Text(
+                          'Собрать щиток и расчёт',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 8),
+        ] else if (item.type == ElectricalType.socket) ...[
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color:
+                  isDark ? const Color(0xFF28282D) : const Color(0xFFF1F5F9),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: isDark
+                    ? const Color(0xFF3E3E44)
+                    : const Color(0xFFCBD5E1),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Потребители:',
+                      style:
+                          TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                    ),
+                    Text(
+                      '${item.totalPowerWatts.round()} Вт',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.bold,
+                        color: item.totalPowerWatts > 3520 &&
+                                item.subType != 'socket_power'
+                            ? Colors.redAccent
+                            : const Color(0xFF0D99FF),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  item.consumers.isEmpty
+                      ? 'Не выбраны (нажмите ниже, чтобы добавить)'
+                      : item.consumers
+                          .map((c) => '${c.name} (${c.powerWatts.round()} Вт)')
+                          .join(', '),
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    color: isDark ? Colors.white70 : Colors.black54,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                    ),
+                    onPressed: () =>
+                        showElectricalItemConfigDialog(context, controller, item),
+                    icon: const Icon(Icons.power_outlined, size: 15),
+                    label: const Text(
+                      'Потребители / мощность',
+                      style: TextStyle(fontSize: 11.5),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
         Text(
           'Линия автомата (Щит DIN):',
           style: TextStyle(

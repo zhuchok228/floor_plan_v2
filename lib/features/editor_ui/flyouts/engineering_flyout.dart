@@ -4,7 +4,9 @@ import '../../../app/app_controller.dart';
 import '../../../app/ui_chrome_store.dart';
 import '../../../domain/commands/engineering_commands.dart';
 import '../../../domain/models/editor_enums.dart';
+import '../../electrical_pro/electrical_pro_calculator.dart';
 import '../../engineering/engineering_calculator.dart';
+import '../dialogs/electrical_calculator_dialog.dart';
 import '../dialogs/heated_floor_calculator_dialog.dart';
 import '../utils/cad_ui_helpers.dart';
 
@@ -34,7 +36,7 @@ class EngineeringFlyout extends StatelessWidget {
     final report = EngineeringCalculator.calculateReport(doc);
 
     return DefaultTabController(
-      length: 3,
+      length: 4,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -83,6 +85,7 @@ class EngineeringFlyout extends StatelessWidget {
               Tab(text: 'ВК Сантехника'),
               Tab(text: 'Тёплый пол'),
               Tab(text: 'ОВиК (Климат)'),
+              Tab(text: 'Электрика'),
             ],
           ),
           const SizedBox(height: 8),
@@ -399,6 +402,81 @@ class EngineeringFlyout extends StatelessWidget {
                       ),
                     ),
                   ],
+                ),
+                Builder(
+                  builder: (_) {
+                    final load =
+                        ElectricalProCalculator.calculateDetailedLoad(doc);
+                    return ListView(
+                      children: [
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF59E0B)
+                                .withValues(alpha: isDark ? 0.14 : 0.08),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: const Color(0xFFF59E0B)
+                                  .withValues(alpha: 0.35),
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              buildAdaptiveKvRow(
+                                label: 'Расчётная нагрузка (1Ф 230В):',
+                                value:
+                                    '${load.calculatedPowerKw.toStringAsFixed(2)} кВт (${load.calculatedCurrentA.toStringAsFixed(1)} А)',
+                              ),
+                              buildAdaptiveKvRow(
+                                label: 'Щит DIN:',
+                                value:
+                                    '${load.enclosureModules} мод. · ${load.lines.length} линий',
+                              ),
+                            ],
+                          ),
+                        ),
+                        _tile(
+                          isDark: isDark,
+                          icon: Icons.electric_bolt_rounded,
+                          color: const Color(0xFFF59E0B),
+                          title: 'Калькулятор электрики и сборка щита',
+                          subtitle:
+                              'Нагрузки, кабель, автоматы, схема DIN, 24/7 и мастер',
+                          onTap: () {
+                            controller.uiStore
+                                .setActiveDockFlyout(ActiveDockFlyout.none);
+                            showElectricalCalculatorDialog(context, controller);
+                          },
+                        ),
+                        _tile(
+                          isDark: isDark,
+                          icon: Icons.electrical_services_rounded,
+                          color: const Color(0xFF0D99FF),
+                          title: 'Установить электрощиток (DIN) на план',
+                          subtitle:
+                              'Точка расчёта длин кабелей и падения напряжения',
+                          onTap: () {
+                            controller.uiStore
+                                .setActiveDockFlyout(ActiveDockFlyout.none);
+                            controller.uiStore.setPendingElectricalPreset((
+                              type: ElectricalType.socket,
+                              subType: 'electrical_panel',
+                              name: 'Электрощиток',
+                              defaultHeightMm: 1500.0,
+                            ));
+                            controller.uiStore
+                                .setSelectedTool(EditorTool.overview);
+                            showFloatingSnackBar(
+                              context,
+                              'Кликните на стене для размещения электрощитка',
+                            );
+                          },
+                        ),
+                      ],
+                    );
+                  },
                 ),
               ],
             ),

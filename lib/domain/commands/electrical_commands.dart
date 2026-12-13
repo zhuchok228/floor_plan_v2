@@ -1,5 +1,6 @@
 import '../../core/geometry/vec2.dart';
 import '../models/electrical_item.dart';
+import '../models/electrical_panel_config.dart';
 import '../models/project_document.dart';
 import 'cad_command.dart';
 
@@ -106,6 +107,7 @@ class UpdateElectricalCommand extends CadCommand {
   final String? circuitGroupId;
   final bool clearCircuitGroupId;
   final List<String>? linkedSwitchIds;
+  final List<ElectricalConsumer>? consumers;
   @override
   final String? mergeKey;
 
@@ -125,6 +127,7 @@ class UpdateElectricalCommand extends CadCommand {
     this.circuitGroupId,
     this.clearCircuitGroupId = false,
     this.linkedSwitchIds,
+    this.consumers,
     this.mergeKey,
   });
 
@@ -152,6 +155,9 @@ class UpdateElectricalCommand extends CadCommand {
     }
     if (linkedSwitchIds != null) {
       item.linkedSwitchIds = List<String>.from(linkedSwitchIds!);
+    }
+    if (consumers != null) {
+      item.consumers = consumers!.map((c) => c.clone()).toList();
     }
   }
 
@@ -189,10 +195,34 @@ class UpdateElectricalCommand extends CadCommand {
       clearCircuitGroupId: next.clearCircuitGroupId ||
           (clearCircuitGroupId && next.circuitGroupId == null),
       linkedSwitchIds: next.linkedSwitchIds ?? linkedSwitchIds,
+      consumers: next.consumers ?? consumers,
       mergeKey: mergeKey,
     );
     merged._before = _before;
     return merged;
+  }
+}
+
+class UpdateElectricalPanelConfigCommand extends CadCommand {
+  final ElectricalPanelConfig nextConfig;
+  ElectricalPanelConfig? _before;
+
+  UpdateElectricalPanelConfigCommand(this.nextConfig);
+
+  @override
+  String get description => 'Изменить параметры электрощита';
+
+  @override
+  void execute(ProjectDocument doc) {
+    _before ??= doc.electricalPanelConfig.clone();
+    doc.electricalPanelConfig = nextConfig.clone();
+  }
+
+  @override
+  void undo(ProjectDocument doc) {
+    if (_before != null) {
+      doc.electricalPanelConfig = _before!.clone();
+    }
   }
 }
 
